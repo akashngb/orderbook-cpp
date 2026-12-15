@@ -25,7 +25,7 @@ def strip_templates(s: str) -> str:
 
 for line in sys.stdin:
     line = line.rstrip()
-    side = " [bids]" if "std::greater<long>" in line else " [asks]" if "std::less<long>, std::allocator" in line else ""
+    side = " [bids]" if "std::greater<long>" in line else " [asks]" if "std::less<long>" in line else ""
     line = line.replace("lob::OrderBook<lob::CountingListener>::", "OrderBook::")
     line = strip_templates(line)
     # drop argument lists (parentheses directly after a name)

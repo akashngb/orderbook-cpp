@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "lob/detail/flat_index.hpp"
+#include "lob/detail/pool.hpp"
 #include "lob/types.hpp"
 
 namespace lob {
@@ -19,11 +20,13 @@ namespace lob {
 template <class Listener>
 class OrderBook {
  public:
-  explicit OrderBook(Listener& listener, BookConfig cfg = {}) : l_(listener), cfg_(cfg) {}
-  ~OrderBook() {
-    free_levels(bids_);
-    free_levels(asks_);
-  }
+  explicit OrderBook(Listener& listener, BookConfig cfg = {})
+      : l_(listener),
+        cfg_(cfg),
+        bids_(std::greater<Price>{}, LevelAlloc(&level_nodes_)),
+        asks_(std::less<Price>{}, LevelAlloc(&level_nodes_)) {}
+  // Orders and level nodes are owned by the pools; nothing to free one by one.
+  ~OrderBook() = default;
   OrderBook(const OrderBook&) = delete;
   OrderBook& operator=(const OrderBook&) = delete;
 
@@ -153,8 +156,9 @@ class OrderBook {
     }
   };
   // std::map nodes are stable, so Order::level stays valid while the level exists.
-  using Bids = std::map<Price, Level, std::greater<Price>>;
-  using Asks = std::map<Price, Level, std::less<Price>>;
+  using LevelAlloc = detail::PoolAllocator<std::pair<const Price, Level>>;
+  using Bids = std::map<Price, Level, std::greater<Price>, LevelAlloc>;
+  using Asks = std::map<Price, Level, std::less<Price>, LevelAlloc>;
   using Index = detail::FlatIndex<Order*>;
 
   bool valid_price(Price p) const { return p > 0 && p % cfg_.tick == 0; }
@@ -181,9 +185,8 @@ class OrderBook {
       return;
     }
     const Qty displayed = peak ? std::min(peak, remaining) : remaining;
-    Order* o =
-        new Order{id,      price,   displayed, Qty(remaining - displayed), peak, owner, side, stp,
-                  nullptr, nullptr, nullptr};
+    Order* o = orders_.create(id, price, displayed, Qty(remaining - displayed), peak, owner, side,
+                              stp, nullptr, nullptr, nullptr);
     if (side == Side::Buy)
       rest(bids_, o);
     else
@@ -219,7 +222,7 @@ class OrderBook {
             lvl.total -= r->displayed;
             lvl.unlink(r);
             index_.erase(r->id);
-            delete r;
+            orders_.destroy(r);
           }
           if (a.stp == StpMode::CancelAggressor || a.stp == StpMode::CancelBoth) {
             l_.on_cancel(a.id, remaining, CancelReason::SelfTrade);
@@ -243,7 +246,7 @@ class OrderBook {
             lvl.push_back(r);
           } else {
             index_.erase(r->id);
-            delete r;
+            orders_.destroy(r);
           }
         }
       }
@@ -277,17 +280,7 @@ class OrderBook {
     lvl->unlink(o);
     if (!lvl->head) book.erase(lvl->price);
     index_.erase(o->id);
-    delete o;
-  }
-
-  template <class Map>
-  static void free_levels(Map& book) {
-    for (auto& kv : book)
-      for (Order* o = kv.second.head; o;) {
-        Order* next = o->next;
-        delete o;
-        o = next;
-      }
+    orders_.destroy(o);
   }
 
   template <class Map>
@@ -314,6 +307,9 @@ class OrderBook {
 
   Listener& l_;
   BookConfig cfg_;
+  // Declared before the maps so they outlive them.
+  detail::BlockPool level_nodes_;
+  detail::ObjectPool<Order> orders_;
   Bids bids_;
   Asks asks_;
   Index index_;
