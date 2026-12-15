@@ -1,0 +1,27 @@
+# callgrind --cache-sim=yes, opt-2-intrusive-fifo, first 2000000 replayed commands,
+# collected only inside replay::apply, i.e. the engine calls (simulated caches; deterministic)
+# exclusive cost by function (top 15)
+91,264,774 (10.27%) 18,934,925 ( 7.60%) 31,298,535 (22.34%)  8 ( 5.52%)  0  43,013 ( 3.09%)  8 ( 5.52%)  0  323 ( 0.93%)  include/lob/order_book.hpp:OrderBook::execute()
+68,968,374 ( 7.76%) 18,666,106 ( 7.49%)  9,112,097 ( 6.50%)  0  44,756 ( 0.77%)  57 ( 0.00%)  .  .  .  ./malloc/./malloc/malloc.c:_int_free
+61,912,889 ( 6.97%) 23,039,338 ( 9.25%) 15,773,958 (11.26%)  5 ( 3.45%)  777,450 (13.36%)  0  5 ( 3.45%) 777,356 (100.0%)  .  replay/replay.hpp:void replay::apply<…>()
+57,824,907 ( 6.51%) 15,419,969 ( 6.19%)  8,695,446 ( 6.21%)  0  3,886 ( 0.07%)  .  .  .  .  ./malloc/./malloc/malloc.c:malloc
+56,937,837 ( 6.41%) 19,739,863 ( 7.92%)  454,570 ( 0.32%)  7 ( 4.83%)  550,802 ( 9.47%)  0  7 ( 4.83%)  .  .  /usr/include/c++/13/bits/stl_tree.h:void OrderBook::rest<…>() [bids]
+52,458,624 ( 5.90%) 18,139,244 ( 7.28%)  417,363 ( 0.30%)  4 ( 2.76%)  581,156 ( 9.99%)  0  4 ( 2.76%)  .  .  /usr/include/c++/13/bits/stl_tree.h:void OrderBook::rest<…>() [asks]
+36,859,682 ( 4.15%) 15,457,286 ( 6.20%)  9,512,176 ( 6.79%)  2 ( 1.38%)  31 ( 0.00%)  0  2 ( 1.38%)  .  .  include/lob/order_book.hpp:OrderBook::add()
+35,670,660 ( 4.02%) 10,701,198 ( 4.29%)  2,378,044 ( 1.70%)  3 ( 2.07%)  5,947 ( 0.10%)  0  3 ( 2.07%)  .  .  include/lob/order_book.hpp:OrderBook::validate() const
+32,834,536 ( 3.70%) 11,726,620 ( 4.71%)  7,035,972 ( 5.02%)  0  139,768 ( 2.40%)  410 ( 0.03%)  .  .  .  ./malloc/./malloc/malloc.c:free
+25,097,286 ( 2.82%)  7,777,438 ( 3.12%)  4,582,145 ( 3.27%) 10 ( 6.90%)  25,033 ( 0.43%)  10,080 ( 0.72%) 10 ( 6.90%)  .  .  include/lob/order_book.hpp:unsigned int OrderBook::match<…>() [asks]
+24,518,583 ( 2.76%)  7,403,859 ( 2.97%)  4,365,279 ( 3.12%)  9 ( 6.21%)  25,776 ( 0.44%)  8,942 ( 0.64%)  9 ( 6.21%)  .  .  include/lob/order_book.hpp:unsigned int OrderBook::match<…>() [bids]
+23,438,759 ( 2.64%)  4,802,806 ( 1.93%)  3,528,804 ( 2.52%)  4 ( 2.76%)  66,388 ( 1.14%) 147,158 (10.57%)  4 ( 2.76%)  10 ( 0.00%)  1,447 ( 4.18%)  ./malloc/./malloc/malloc.c:_int_malloc
+22,904,795 ( 2.58%)  4,033,046 ( 1.62%)  0  1 ( 0.69%) 1,354,102 (23.27%)  0  1 ( 0.69%)  .  .  include/lob/detail/flat_index.hpp:OrderBook::validate() const
+20,719,167 ( 2.33%)  6,338,882 ( 2.54%)  6,810,084 ( 4.86%)  3 ( 2.07%)  53,706 ( 0.92%) 112,266 ( 8.06%)  3 ( 2.07%)  .  .  include/lob/order_book.hpp:void OrderBook::rest<…>() [bids]
+20,560,000 ( 2.31%)  3,855,000 ( 1.55%)  3,855,000 ( 2.75%)  0  1 ( 0.00%)  .  .  .  .  ???:operator new()
+
+per replayed command (2000000 commands):
+        instructions:   444.21
+          data reads:   124.59
+         data writes:    70.04
+     L1d read misses:     2.91
+    L1d write misses:     0.70
+      LL read misses:     0.39
+     LL write misses:     0.02

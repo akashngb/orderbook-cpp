@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <list>
 #include <map>
 #include <optional>
 #include <vector>
@@ -21,6 +20,12 @@ template <class Listener>
 class OrderBook {
  public:
   explicit OrderBook(Listener& listener, BookConfig cfg = {}) : l_(listener), cfg_(cfg) {}
+  ~OrderBook() {
+    free_levels(bids_);
+    free_levels(asks_);
+  }
+  OrderBook(const OrderBook&) = delete;
+  OrderBook& operator=(const OrderBook&) = delete;
 
   LOB_PROFILE_NOINLINE void add(const NewOrder& o) {
     if (auto r = validate(o)) {
@@ -32,19 +37,19 @@ class OrderBook {
   }
 
   LOB_PROFILE_NOINLINE void cancel(OrderId id) {
-    Locator* loc = index_.find(id);
-    if (!loc) {
+    Order* const* slot = index_.find(id);
+    if (!slot) {
       l_.on_reject(id, RejectReason::UnknownId);
       return;
     }
-    const Order& o = *loc->it;
-    l_.on_cancel(id, o.displayed + o.hidden, CancelReason::User);
-    erase(id, *loc);
+    Order* o = *slot;
+    l_.on_cancel(id, o->displayed + o->hidden, CancelReason::User);
+    erase(o);
   }
 
   LOB_PROFILE_NOINLINE void modify(OrderId id, Price new_price, Qty new_qty) {
-    Locator* loc = index_.find(id);
-    if (!loc) {
+    Order* const* slot = index_.find(id);
+    if (!slot) {
       l_.on_reject(id, RejectReason::UnknownId);
       return;
     }
@@ -56,12 +61,12 @@ class OrderBook {
       l_.on_reject(id, RejectReason::InvalidPrice);
       return;
     }
-    Order& o = *loc->it;
+    Order& o = **slot;
     const Qty total = o.displayed + o.hidden;
     if (new_price == o.price && new_qty <= total) {
       // Size-down (or unchanged) at the same price keeps queue position.
       const Qty new_displayed = std::min(o.displayed, new_qty);
-      level_of(*loc).total -= o.displayed - new_displayed;
+      o.level->total -= o.displayed - new_displayed;
       o.displayed = new_displayed;
       o.hidden = new_qty - new_displayed;
       l_.on_modify(id, new_price, new_qty);
@@ -70,7 +75,7 @@ class OrderBook {
     // Price change or size-up: lose priority. Remove, then re-enter as a new
     // limit order with the same id (it may match).
     const Order copy = o;
-    erase(id, *loc);
+    erase(&o);
     l_.on_modify(id, new_price, new_qty);
     execute(id, copy.side, OrderType::Limit, new_price, new_qty, copy.peak, copy.owner, copy.stp);
   }
@@ -94,14 +99,16 @@ class OrderBook {
     return s == Side::Buy ? orders_in(bids_, p) : orders_in(asks_, p);
   }
   std::optional<OrderInfo> find(OrderId id) const {
-    const Locator* loc = index_.find(id);
-    if (!loc) return std::nullopt;
-    const Order& o = *loc->it;
+    Order* const* slot = index_.find(id);
+    if (!slot) return std::nullopt;
+    const Order& o = **slot;
     return OrderInfo{o.id, o.side, o.price, o.displayed, o.hidden};
   }
   std::size_t order_count() const { return index_.size(); }
 
  private:
+  struct Level;
+  // A resting order is a node of its level's intrusive doubly-linked FIFO.
   struct Order {
     OrderId id;
     Price price;
@@ -111,18 +118,44 @@ class OrderBook {
     OwnerId owner;
     Side side;
     StpMode stp;
+    Order* prev;
+    Order* next;
+    Level* level;
   };
-  using Queue = std::list<Order>;
   struct Level {
-    Queue orders;
+    Price price = 0;
+    Order* head = nullptr;
+    Order* tail = nullptr;
     Qty total = 0;  // displayed quantity
+    std::uint32_t count = 0;
+
+    void push_back(Order* o) {
+      o->level = this;
+      o->next = nullptr;
+      o->prev = tail;
+      if (tail)
+        tail->next = o;
+      else
+        head = o;
+      tail = o;
+      ++count;
+    }
+    void unlink(Order* o) {
+      if (o->prev)
+        o->prev->next = o->next;
+      else
+        head = o->next;
+      if (o->next)
+        o->next->prev = o->prev;
+      else
+        tail = o->prev;
+      --count;
+    }
   };
+  // std::map nodes are stable, so Order::level stays valid while the level exists.
   using Bids = std::map<Price, Level, std::greater<Price>>;
   using Asks = std::map<Price, Level, std::less<Price>>;
-  struct Locator {
-    typename Queue::iterator it;
-  };
-  using Index = detail::FlatIndex<Locator>;
+  using Index = detail::FlatIndex<Order*>;
 
   bool valid_price(Price p) const { return p > 0 && p % cfg_.tick == 0; }
 
@@ -148,7 +181,9 @@ class OrderBook {
       return;
     }
     const Qty displayed = peak ? std::min(peak, remaining) : remaining;
-    Order o{id, price, displayed, Qty(remaining - displayed), peak, owner, side, stp};
+    Order* o =
+        new Order{id,      price,   displayed, Qty(remaining - displayed), peak, owner, side, stp,
+                  nullptr, nullptr, nullptr};
     if (side == Side::Buy)
       rest(bids_, o);
     else
@@ -176,14 +211,15 @@ class OrderBook {
       const Price px = lvl_it->first;
       if (!crosses(a, px)) break;
       Level& lvl = lvl_it->second;
-      while (remaining > 0 && !lvl.orders.empty()) {
-        Order& r = lvl.orders.front();
-        if (a.stp != StpMode::None && r.owner == a.owner) {
+      while (remaining > 0 && lvl.head) {
+        Order* r = lvl.head;
+        if (a.stp != StpMode::None && r->owner == a.owner) {
           if (a.stp == StpMode::CancelResting || a.stp == StpMode::CancelBoth) {
-            l_.on_cancel(r.id, r.displayed + r.hidden, CancelReason::SelfTrade);
-            lvl.total -= r.displayed;
-            index_.erase(r.id);
-            lvl.orders.pop_front();
+            l_.on_cancel(r->id, r->displayed + r->hidden, CancelReason::SelfTrade);
+            lvl.total -= r->displayed;
+            lvl.unlink(r);
+            index_.erase(r->id);
+            delete r;
           }
           if (a.stp == StpMode::CancelAggressor || a.stp == StpMode::CancelBoth) {
             l_.on_cancel(a.id, remaining, CancelReason::SelfTrade);
@@ -192,59 +228,66 @@ class OrderBook {
           }
           continue;
         }
-        const Qty q = std::min(remaining, r.displayed);
-        l_.on_trade(a.id, r.id, px, q);
+        const Qty q = std::min(remaining, r->displayed);
+        l_.on_trade(a.id, r->id, px, q);
         remaining -= q;
-        r.displayed -= q;
+        r->displayed -= q;
         lvl.total -= q;
-        if (r.displayed == 0) {
-          if (r.hidden > 0) {
+        if (r->displayed == 0) {
+          lvl.unlink(r);
+          if (r->hidden > 0) {
             // Iceberg refill: new peak goes to the back of the level.
-            r.displayed = std::min(r.peak, r.hidden);
-            r.hidden -= r.displayed;
-            lvl.total += r.displayed;
-            lvl.orders.splice(lvl.orders.end(), lvl.orders, lvl.orders.begin());
+            r->displayed = std::min(r->peak, r->hidden);
+            r->hidden -= r->displayed;
+            lvl.total += r->displayed;
+            lvl.push_back(r);
           } else {
-            index_.erase(r.id);
-            lvl.orders.pop_front();
+            index_.erase(r->id);
+            delete r;
           }
         }
       }
-      if (lvl.orders.empty()) book.erase(lvl_it);
+      if (!lvl.head) book.erase(lvl_it);
       if (stopped) break;
     }
     return remaining;
   }
 
   template <class Map>
-  LOB_PROFILE_NOINLINE void rest(Map& book, const Order& o) {
-    Level& lvl = book[o.price];
-    lvl.orders.push_back(o);
-    lvl.total += o.displayed;
-    index_.insert(o.id, Locator{std::prev(lvl.orders.end())});
+  LOB_PROFILE_NOINLINE void rest(Map& book, Order* o) {
+    Level& lvl = book[o->price];
+    lvl.price = o->price;
+    lvl.push_back(o);
+    lvl.total += o->displayed;
+    index_.insert(o->id, o);
   }
 
-  Level& level_of(const Locator& loc) {
-    const Order& o = *loc.it;
-    return o.side == Side::Buy ? bids_.find(o.price)->second : asks_.find(o.price)->second;
-  }
-
-  // `loc` points into the index; it is copied before the index entry goes.
-  void erase(OrderId id, Locator loc) {
-    if (loc.it->side == Side::Buy)
-      erase_from(bids_, id, loc);
+  void erase(Order* o) {
+    if (o->side == Side::Buy)
+      erase_from(bids_, o);
     else
-      erase_from(asks_, id, loc);
+      erase_from(asks_, o);
+  }
+
+  // O(1) unlink; the tree is only touched when the level becomes empty.
+  template <class Map>
+  LOB_PROFILE_NOINLINE void erase_from(Map& book, Order* o) {
+    Level* lvl = o->level;
+    lvl->total -= o->displayed;
+    lvl->unlink(o);
+    if (!lvl->head) book.erase(lvl->price);
+    index_.erase(o->id);
+    delete o;
   }
 
   template <class Map>
-  LOB_PROFILE_NOINLINE void erase_from(Map& book, OrderId id, Locator loc) {
-    auto qit = loc.it;
-    auto lvl_it = book.find(qit->price);
-    lvl_it->second.total -= qit->displayed;
-    lvl_it->second.orders.erase(qit);
-    if (lvl_it->second.orders.empty()) book.erase(lvl_it);
-    index_.erase(id);
+  static void free_levels(Map& book) {
+    for (auto& kv : book)
+      for (Order* o = kv.second.head; o;) {
+        Order* next = o->next;
+        delete o;
+        o = next;
+      }
   }
 
   template <class Map>
@@ -256,8 +299,7 @@ class OrderBook {
   static std::vector<LevelView> depth_of(const Map& book, std::size_t n) {
     std::vector<LevelView> out;
     for (auto it = book.begin(); it != book.end() && out.size() < n; ++it)
-      out.push_back(
-          {it->first, it->second.total, static_cast<std::uint32_t>(it->second.orders.size())});
+      out.push_back({it->first, it->second.total, it->second.count});
     return out;
   }
   template <class Map>
@@ -265,7 +307,8 @@ class OrderBook {
     std::vector<OrderView> out;
     auto it = book.find(p);
     if (it == book.end()) return out;
-    for (const Order& o : it->second.orders) out.push_back({o.id, o.displayed, o.hidden, o.owner});
+    for (const Order* o = it->second.head; o; o = o->next)
+      out.push_back({o->id, o->displayed, o->hidden, o->owner});
     return out;
   }
 

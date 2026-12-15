@@ -1,0 +1,1330 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" width="1400" height="454" onload="init(evt)" viewBox="0 0 1400 454" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<!-- Flame graph stack visualization. See https://github.com/brendangregg/FlameGraph for latest version, and http://www.brendangregg.com/flamegraphs.html for examples. -->
+<!-- NOTES:  -->
+<defs>
+	<linearGradient id="background" y1="0" y2="1" x1="0" x2="0" >
+		<stop stop-color="#eeeeee" offset="5%" />
+		<stop stop-color="#eeeeb0" offset="95%" />
+	</linearGradient>
+</defs>
+<style type="text/css">
+	text { font-family:Verdana; font-size:12px; fill:rgb(0,0,0); }
+	#search, #ignorecase { opacity:0.1; cursor:pointer; }
+	#search:hover, #search.show, #ignorecase:hover, #ignorecase.show { opacity:1; }
+	#subtitle { text-anchor:middle; font-color:rgb(160,160,160); }
+	#title { text-anchor:middle; font-size:17px}
+	#unzoom { cursor:pointer; }
+	#frames > *:hover { stroke:black; stroke-width:0.5; cursor:pointer; }
+	.hide { display:none; }
+	.parent { opacity:0.5; }
+</style>
+<script type="text/ecmascript">
+<![CDATA[
+	"use strict";
+	var details, searchbtn, unzoombtn, matchedtxt, svg, searching, currentSearchTerm, ignorecase, ignorecaseBtn;
+	function init(evt) {
+		details = document.getElementById("details").firstChild;
+		searchbtn = document.getElementById("search");
+		ignorecaseBtn = document.getElementById("ignorecase");
+		unzoombtn = document.getElementById("unzoom");
+		matchedtxt = document.getElementById("matched");
+		svg = document.getElementsByTagName("svg")[0];
+		searching = 0;
+		currentSearchTerm = null;
+
+		// use GET parameters to restore a flamegraphs state.
+		var params = get_params();
+		if (params.x && params.y)
+			zoom(find_group(document.querySelector('[x="' + params.x + '"][y="' + params.y + '"]')));
+                if (params.s) search(params.s);
+	}
+
+	// event listeners
+	window.addEventListener("click", function(e) {
+		var target = find_group(e.target);
+		if (target) {
+			if (target.nodeName == "a") {
+				if (e.ctrlKey === false) return;
+				e.preventDefault();
+			}
+			if (target.classList.contains("parent")) unzoom(true);
+			zoom(target);
+			if (!document.querySelector('.parent')) {
+				// we have basically done a clearzoom so clear the url
+				var params = get_params();
+				if (params.x) delete params.x;
+				if (params.y) delete params.y;
+				history.replaceState(null, null, parse_params(params));
+				unzoombtn.classList.add("hide");
+				return;
+			}
+
+			// set parameters for zoom state
+			var el = target.querySelector("rect");
+			if (el && el.attributes && el.attributes.y && el.attributes._orig_x) {
+				var params = get_params()
+				params.x = el.attributes._orig_x.value;
+				params.y = el.attributes.y.value;
+				history.replaceState(null, null, parse_params(params));
+			}
+		}
+		else if (e.target.id == "unzoom") clearzoom();
+		else if (e.target.id == "search") search_prompt();
+		else if (e.target.id == "ignorecase") toggle_ignorecase();
+	}, false)
+
+	// mouse-over for info
+	// show
+	window.addEventListener("mouseover", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = "Function: " + g_to_text(target);
+	}, false)
+
+	// clear
+	window.addEventListener("mouseout", function(e) {
+		var target = find_group(e.target);
+		if (target) details.nodeValue = ' ';
+	}, false)
+
+	// ctrl-F for search
+	// ctrl-I to toggle case-sensitive search
+	window.addEventListener("keydown",function (e) {
+		if (e.keyCode === 114 || (e.ctrlKey && e.keyCode === 70)) {
+			e.preventDefault();
+			search_prompt();
+		}
+		else if (e.ctrlKey && e.keyCode === 73) {
+			e.preventDefault();
+			toggle_ignorecase();
+		}
+	}, false)
+
+	// functions
+	function get_params() {
+		var params = {};
+		var paramsarr = window.location.search.substr(1).split('&');
+		for (var i = 0; i < paramsarr.length; ++i) {
+			var tmp = paramsarr[i].split("=");
+			if (!tmp[0] || !tmp[1]) continue;
+			params[tmp[0]]  = decodeURIComponent(tmp[1]);
+		}
+		return params;
+	}
+	function parse_params(params) {
+		var uri = "?";
+		for (var key in params) {
+			uri += key + '=' + encodeURIComponent(params[key]) + '&';
+		}
+		if (uri.slice(-1) == "&")
+			uri = uri.substring(0, uri.length - 1);
+		if (uri == '?')
+			uri = window.location.href.split('?')[0];
+		return uri;
+	}
+	function find_child(node, selector) {
+		var children = node.querySelectorAll(selector);
+		if (children.length) return children[0];
+	}
+	function find_group(node) {
+		var parent = node.parentElement;
+		if (!parent) return;
+		if (parent.id == "frames") return node;
+		return find_group(parent);
+	}
+	function orig_save(e, attr, val) {
+		if (e.attributes["_orig_" + attr] != undefined) return;
+		if (e.attributes[attr] == undefined) return;
+		if (val == undefined) val = e.attributes[attr].value;
+		e.setAttribute("_orig_" + attr, val);
+	}
+	function orig_load(e, attr) {
+		if (e.attributes["_orig_"+attr] == undefined) return;
+		e.attributes[attr].value = e.attributes["_orig_" + attr].value;
+		e.removeAttribute("_orig_"+attr);
+	}
+	function g_to_text(e) {
+		var text = find_child(e, "title").firstChild.nodeValue;
+		return (text)
+	}
+	function g_to_func(e) {
+		var func = g_to_text(e);
+		// if there's any manipulation we want to do to the function
+		// name before it's searched, do it here before returning.
+		return (func);
+	}
+	function update_text(e) {
+		var r = find_child(e, "rect");
+		var t = find_child(e, "text");
+		var w = parseFloat(r.attributes.width.value) -3;
+		var txt = find_child(e, "title").textContent.replace(/\([^(]*\)$/,"");
+		t.attributes.x.value = parseFloat(r.attributes.x.value) + 3;
+
+		// Smaller than this size won't fit anything
+		if (w < 2 * 12 * 0.59) {
+			t.textContent = "";
+			return;
+		}
+
+		t.textContent = txt;
+		var sl = t.getSubStringLength(0, txt.length);
+		// check if only whitespace or if we can fit the entire string into width w
+		if (/^ *$/.test(txt) || sl < w)
+			return;
+
+		// this isn't perfect, but gives a good starting point
+		// and avoids calling getSubStringLength too often
+		var start = Math.floor((w/sl) * txt.length);
+		for (var x = start; x > 0; x = x-2) {
+			if (t.getSubStringLength(0, x + 2) <= w) {
+				t.textContent = txt.substring(0, x) + "..";
+				return;
+			}
+		}
+		t.textContent = "";
+	}
+
+	// zoom
+	function zoom_reset(e) {
+		if (e.attributes != undefined) {
+			orig_load(e, "x");
+			orig_load(e, "width");
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_reset(c[i]);
+		}
+	}
+	function zoom_child(e, x, ratio) {
+		if (e.attributes != undefined) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = (parseFloat(e.attributes.x.value) - x - 10) * ratio + 10;
+				if (e.tagName == "text")
+					e.attributes.x.value = find_child(e.parentNode, "rect[x]").attributes.x.value + 3;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseFloat(e.attributes.width.value) * ratio;
+			}
+		}
+
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_child(c[i], x - 10, ratio);
+		}
+	}
+	function zoom_parent(e) {
+		if (e.attributes) {
+			if (e.attributes.x != undefined) {
+				orig_save(e, "x");
+				e.attributes.x.value = 10;
+			}
+			if (e.attributes.width != undefined) {
+				orig_save(e, "width");
+				e.attributes.width.value = parseInt(svg.width.baseVal.value) - (10 * 2);
+			}
+		}
+		if (e.childNodes == undefined) return;
+		for (var i = 0, c = e.childNodes; i < c.length; i++) {
+			zoom_parent(c[i]);
+		}
+	}
+	function zoom(node) {
+		var attr = find_child(node, "rect").attributes;
+		var width = parseFloat(attr.width.value);
+		var xmin = parseFloat(attr.x.value);
+		var xmax = parseFloat(xmin + width);
+		var ymin = parseFloat(attr.y.value);
+		var ratio = (svg.width.baseVal.value - 2 * 10) / width;
+
+		// XXX: Workaround for JavaScript float issues (fix me)
+		var fudge = 0.0001;
+
+		unzoombtn.classList.remove("hide");
+
+		var el = document.getElementById("frames").children;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var a = find_child(e, "rect").attributes;
+			var ex = parseFloat(a.x.value);
+			var ew = parseFloat(a.width.value);
+			var upstack;
+			// Is it an ancestor
+			if (0 == 0) {
+				upstack = parseFloat(a.y.value) > ymin;
+			} else {
+				upstack = parseFloat(a.y.value) < ymin;
+			}
+			if (upstack) {
+				// Direct ancestor
+				if (ex <= xmin && (ex+ew+fudge) >= xmax) {
+					e.classList.add("parent");
+					zoom_parent(e);
+					update_text(e);
+				}
+				// not in current path
+				else
+					e.classList.add("hide");
+			}
+			// Children maybe
+			else {
+				// no common path
+				if (ex < xmin || ex + fudge >= xmax) {
+					e.classList.add("hide");
+				}
+				else {
+					zoom_child(e, xmin, ratio);
+					update_text(e);
+				}
+			}
+		}
+		search();
+	}
+	function unzoom(dont_update_text) {
+		unzoombtn.classList.add("hide");
+		var el = document.getElementById("frames").children;
+		for(var i = 0; i < el.length; i++) {
+			el[i].classList.remove("parent");
+			el[i].classList.remove("hide");
+			zoom_reset(el[i]);
+			if(!dont_update_text) update_text(el[i]);
+		}
+		search();
+	}
+	function clearzoom() {
+		unzoom();
+
+		// remove zoom state
+		var params = get_params();
+		if (params.x) delete params.x;
+		if (params.y) delete params.y;
+		history.replaceState(null, null, parse_params(params));
+	}
+
+	// search
+	function toggle_ignorecase() {
+		ignorecase = !ignorecase;
+		if (ignorecase) {
+			ignorecaseBtn.classList.add("show");
+		} else {
+			ignorecaseBtn.classList.remove("show");
+		}
+		reset_search();
+		search();
+	}
+	function reset_search() {
+		var el = document.querySelectorAll("#frames rect");
+		for (var i = 0; i < el.length; i++) {
+			orig_load(el[i], "fill")
+		}
+		var params = get_params();
+		delete params.s;
+		history.replaceState(null, null, parse_params(params));
+	}
+	function search_prompt() {
+		if (!searching) {
+			var term = prompt("Enter a search term (regexp " +
+			    "allowed, eg: ^ext4_)"
+			    + (ignorecase ? ", ignoring case" : "")
+			    + "\nPress Ctrl-i to toggle case sensitivity", "");
+			if (term != null) search(term);
+		} else {
+			reset_search();
+			searching = 0;
+			currentSearchTerm = null;
+			searchbtn.classList.remove("show");
+			searchbtn.firstChild.nodeValue = "Search"
+			matchedtxt.classList.add("hide");
+			matchedtxt.firstChild.nodeValue = ""
+		}
+	}
+	function search(term) {
+		if (term) currentSearchTerm = term;
+		if (currentSearchTerm === null) return;
+
+		var re = new RegExp(currentSearchTerm, ignorecase ? 'i' : '');
+		var el = document.getElementById("frames").children;
+		var matches = new Object();
+		var maxwidth = 0;
+		for (var i = 0; i < el.length; i++) {
+			var e = el[i];
+			var func = g_to_func(e);
+			var rect = find_child(e, "rect");
+			if (func == null || rect == null)
+				continue;
+
+			// Save max width. Only works as we have a root frame
+			var w = parseFloat(rect.attributes.width.value);
+			if (w > maxwidth)
+				maxwidth = w;
+
+			if (func.match(re)) {
+				// highlight
+				var x = parseFloat(rect.attributes.x.value);
+				orig_save(rect, "fill");
+				rect.attributes.fill.value = "rgb(230,0,230)";
+
+				// remember matches
+				if (matches[x] == undefined) {
+					matches[x] = w;
+				} else {
+					if (w > matches[x]) {
+						// overwrite with parent
+						matches[x] = w;
+					}
+				}
+				searching = 1;
+			}
+		}
+		if (!searching)
+			return;
+		var params = get_params();
+		params.s = currentSearchTerm;
+		history.replaceState(null, null, parse_params(params));
+
+		searchbtn.classList.add("show");
+		searchbtn.firstChild.nodeValue = "Reset Search";
+
+		// calculate percent matched, excluding vertical overlap
+		var count = 0;
+		var lastx = -1;
+		var lastw = 0;
+		var keys = Array();
+		for (k in matches) {
+			if (matches.hasOwnProperty(k))
+				keys.push(k);
+		}
+		// sort the matched frames by their x location
+		// ascending, then width descending
+		keys.sort(function(a, b){
+			return a - b;
+		});
+		// Step through frames saving only the biggest bottom-up frames
+		// thanks to the sort order. This relies on the tree property
+		// where children are always smaller than their parents.
+		var fudge = 0.0001;	// JavaScript floating point
+		for (var k in keys) {
+			var x = parseFloat(keys[k]);
+			var w = matches[keys[k]];
+			if (x >= lastx + lastw - fudge) {
+				count += w;
+				lastx = x;
+				lastw = w;
+			}
+		}
+		// display matched percent
+		matchedtxt.classList.remove("hide");
+		var pct = 100 * count / maxwidth;
+		if (pct != 100) pct = pct.toFixed(1)
+		matchedtxt.firstChild.nodeValue = "Matched: " + pct + "%";
+	}
+]]>
+</script>
+<rect x="0.0" y="0" width="1400.0" height="454.0" fill="url(#background)"  />
+<text id="title" x="700.00" y="24" >orderbook-cpp opt-2-intrusive-fifo: replay, 10 passes</text>
+<text id="details" x="10.00" y="437" > </text>
+<text id="unzoom" x="10.00" y="24" class="hide">Reset Zoom</text>
+<text id="search" x="1290.00" y="24" >Search</text>
+<text id="ignorecase" x="1374.00" y="24" >ic</text>
+<text id="matched" x="1290.00" y="437" > </text>
+<g id="frames">
+<g >
+<title>replay::read_records (330,866,160 samples, 1.93%)</title><rect x="435.6" y="309" width="26.7" height="15.0" fill="rgb(249,206,49)" rx="2" ry="2" />
+<text  x="438.62" y="319.5" >r..</text>
+</g>
+<g >
+<title>do_vmi_munmap (35,207,040 samples, 0.21%)</title><rect x="151.6" y="229" width="2.8" height="15.0" fill="rgb(253,223,53)" rx="2" ry="2" />
+<text  x="154.58" y="239.5" ></text>
+</g>
+<g >
+<title>folio_add_lru_vma (8,401,680 samples, 0.05%)</title><rect x="457.9" y="197" width="0.7" height="15.0" fill="rgb(252,216,51)" rx="2" ry="2" />
+<text  x="460.94" y="207.5" ></text>
+</g>
+<g >
+<title>__raw_callee_save___pv_queued_spin_unlock (3,200,640 samples, 0.02%)</title><rect x="402.3" y="133" width="0.3" height="15.0" fill="rgb(248,202,48)" rx="2" ry="2" />
+<text  x="405.29" y="143.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (106,821,360 samples, 0.62%)</title><rect x="408.2" y="293" width="8.7" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="411.25" y="303.5" ></text>
+</g>
+<g >
+<title>malloc (3,200,640 samples, 0.02%)</title><rect x="416.9" y="293" width="0.2" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="419.87" y="303.5" ></text>
+</g>
+<g >
+<title>operator delete (42,408,480 samples, 0.25%)</title><rect x="225.6" y="309" width="3.4" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="228.60" y="319.5" ></text>
+</g>
+<g >
+<title>__folio_mod_stat (4,200,840 samples, 0.02%)</title><rect x="458.8" y="181" width="0.3" height="15.0" fill="rgb(254,227,54)" rx="2" ry="2" />
+<text  x="461.77" y="191.5" ></text>
+</g>
+<g >
+<title>_int_free (32,806,560 samples, 0.19%)</title><rect x="154.4" y="309" width="2.7" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="157.42" y="319.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::erase_from&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::greater&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (61,612,320 samples, 0.36%)</title><rect x="1373.2" y="325" width="5.0" height="15.0" fill="rgb(247,193,46)" rx="2" ry="2" />
+<text  x="1376.20" y="335.5" ></text>
+</g>
+<g >
+<title>ksys_read (111,222,240 samples, 0.65%)</title><rect x="435.6" y="229" width="9.0" height="15.0" fill="rgb(229,113,27)" rx="2" ry="2" />
+<text  x="438.62" y="239.5" ></text>
+</g>
+<g >
+<title>__handle_mm_fault (194,038,800 samples, 1.13%)</title><rect x="391.9" y="245" width="15.6" height="15.0" fill="rgb(207,9,2)" rx="2" ry="2" />
+<text  x="394.88" y="255.5" ></text>
+</g>
+<g >
+<title>folio_add_new_anon_rmap (7,201,440 samples, 0.04%)</title><rect x="400.1" y="213" width="0.6" height="15.0" fill="rgb(233,133,31)" rx="2" ry="2" />
+<text  x="403.10" y="223.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_rebalance_for_erase (13,202,640 samples, 0.08%)</title><rect x="1335.6" y="293" width="1.0" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="1338.56" y="303.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (24,604,920 samples, 0.14%)</title><rect x="750.8" y="245" width="2.0" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="753.85" y="255.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_increment (16,203,240 samples, 0.09%)</title><rect x="1334.3" y="293" width="1.3" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="1337.25" y="303.5" ></text>
+</g>
+<g >
+<title>malloc_consolidate (5,201,040 samples, 0.03%)</title><rect x="1326.1" y="213" width="0.4" height="15.0" fill="rgb(239,159,38)" rx="2" ry="2" />
+<text  x="1329.09" y="223.5" ></text>
+</g>
+<g >
+<title>mas_walk (2,400,480 samples, 0.01%)</title><rect x="462.0" y="229" width="0.2" height="15.0" fill="rgb(242,170,40)" rx="2" ry="2" />
+<text  x="465.03" y="239.5" ></text>
+</g>
+<g >
+<title>_int_free (1,600,320 samples, 0.01%)</title><rect x="750.7" y="245" width="0.1" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="753.72" y="255.5" ></text>
+</g>
+<g >
+<title>__pte_offset_map_lock (35,807,160 samples, 0.21%)</title><rect x="396.6" y="213" width="2.9" height="15.0" fill="rgb(240,163,39)" rx="2" ry="2" />
+<text  x="399.63" y="223.5" ></text>
+</g>
+<g >
+<title>do_syscall_64 (35,207,040 samples, 0.21%)</title><rect x="151.6" y="277" width="2.8" height="15.0" fill="rgb(209,20,4)" rx="2" ry="2" />
+<text  x="154.58" y="287.5" ></text>
+</g>
+<g >
+<title>_raw_spin_unlock_irqrestore (7,001,400 samples, 0.04%)</title><rect x="153.0" y="69" width="0.5" height="15.0" fill="rgb(228,106,25)" rx="2" ry="2" />
+<text  x="155.98" y="79.5" ></text>
+</g>
+<g >
+<title>__rcu_read_lock (2,200,440 samples, 0.01%)</title><rect x="454.6" y="165" width="0.1" height="15.0" fill="rgb(220,69,16)" rx="2" ry="2" />
+<text  x="457.55" y="175.5" ></text>
+</g>
+<g >
+<title>tlb_flush_mmu (22,204,440 samples, 0.13%)</title><rect x="152.6" y="133" width="1.8" height="15.0" fill="rgb(214,45,10)" rx="2" ry="2" />
+<text  x="155.58" y="143.5" ></text>
+</g>
+<g >
+<title>get_page_from_freelist (28,405,680 samples, 0.17%)</title><rect x="459.5" y="149" width="2.3" height="15.0" fill="rgb(252,218,52)" rx="2" ry="2" />
+<text  x="462.46" y="159.5" ></text>
+</g>
+<g >
+<title>___pte_offset_map (3,000,600 samples, 0.02%)</title><rect x="396.8" y="197" width="0.2" height="15.0" fill="rgb(236,142,34)" rx="2" ry="2" />
+<text  x="399.79" y="207.5" ></text>
+</g>
+<g >
+<title>_int_malloc (12,802,560 samples, 0.07%)</title><rect x="1325.5" y="229" width="1.0" height="15.0" fill="rgb(215,47,11)" rx="2" ry="2" />
+<text  x="1328.49" y="239.5" ></text>
+</g>
+<g >
+<title>lock_vma_under_rcu (7,201,440 samples, 0.04%)</title><rect x="407.6" y="261" width="0.6" height="15.0" fill="rgb(251,211,50)" rx="2" ry="2" />
+<text  x="410.60" y="271.5" ></text>
+</g>
+<g >
+<title>do_syscall_64 (111,222,240 samples, 0.65%)</title><rect x="435.6" y="245" width="9.0" height="15.0" fill="rgb(209,20,4)" rx="2" ry="2" />
+<text  x="438.62" y="255.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::erase_from&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::less&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (196,639,320 samples, 1.15%)</title><rect x="1351.8" y="293" width="15.8" height="15.0" fill="rgb(230,115,27)" rx="2" ry="2" />
+<text  x="1354.76" y="303.5" ></text>
+</g>
+<g >
+<title>handle_mm_fault (195,639,120 samples, 1.14%)</title><rect x="391.8" y="261" width="15.8" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="394.82" y="271.5" ></text>
+</g>
+<g >
+<title>__lruvec_stat_mod_folio (6,201,240 samples, 0.04%)</title><rect x="400.2" y="181" width="0.5" height="15.0" fill="rgb(246,191,45)" rx="2" ry="2" />
+<text  x="403.16" y="191.5" ></text>
+</g>
+<g >
+<title>_raw_spin_lock (38,207,640 samples, 0.22%)</title><rect x="454.7" y="181" width="3.1" height="15.0" fill="rgb(239,160,38)" rx="2" ry="2" />
+<text  x="457.73" y="191.5" ></text>
+</g>
+<g >
+<title>folio_batch_move_lru (5,801,160 samples, 0.03%)</title><rect x="399.6" y="197" width="0.5" height="15.0" fill="rgb(207,10,2)" rx="2" ry="2" />
+<text  x="402.63" y="207.5" ></text>
+</g>
+<g >
+<title>unsigned int lob::OrderBook&lt;lob::CountingListener&gt;::match&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::less&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (172,034,400 samples, 1.01%)</title><rect x="752.8" y="261" width="13.9" height="15.0" fill="rgb(226,98,23)" rx="2" ry="2" />
+<text  x="755.83" y="271.5" ></text>
+</g>
+<g >
+<title>handle_mm_fault (157,431,480 samples, 0.92%)</title><rect x="449.3" y="245" width="12.7" height="15.0" fill="rgb(234,135,32)" rx="2" ry="2" />
+<text  x="452.26" y="255.5" ></text>
+</g>
+<g >
+<title>read (111,222,240 samples, 0.65%)</title><rect x="435.6" y="277" width="9.0" height="15.0" fill="rgb(252,216,51)" rx="2" ry="2" />
+<text  x="438.62" y="287.5" ></text>
+</g>
+<g >
+<title>asm_exc_page_fault (196,239,240 samples, 1.15%)</title><rect x="446.5" y="277" width="15.8" height="15.0" fill="rgb(225,93,22)" rx="2" ry="2" />
+<text  x="449.47" y="287.5" ></text>
+</g>
+<g >
+<title>malloc_consolidate (61,212,240 samples, 0.36%)</title><rect x="199.4" y="277" width="4.9" height="15.0" fill="rgb(239,159,38)" rx="2" ry="2" />
+<text  x="202.35" y="287.5" ></text>
+</g>
+<g >
+<title>try_charge_memcg (3,200,640 samples, 0.02%)</title><rect x="453.0" y="165" width="0.2" height="15.0" fill="rgb(210,27,6)" rx="2" ry="2" />
+<text  x="455.99" y="175.5" ></text>
+</g>
+<g >
+<title>free@plt (10,202,040 samples, 0.06%)</title><rect x="13.2" y="325" width="0.9" height="15.0" fill="rgb(229,112,26)" rx="2" ry="2" />
+<text  x="16.24" y="335.5" ></text>
+</g>
+<g >
+<title>malloc@plt (1,400,280 samples, 0.01%)</title><rect x="432.2" y="277" width="0.1" height="15.0" fill="rgb(246,192,46)" rx="2" ry="2" />
+<text  x="435.22" y="287.5" ></text>
+</g>
+<g >
+<title>clear_page_erms (58,811,760 samples, 0.34%)</title><rect x="402.6" y="133" width="4.7" height="15.0" fill="rgb(229,113,27)" rx="2" ry="2" />
+<text  x="405.58" y="143.5" ></text>
+</g>
+<g >
+<title>std::__detail::_List_node_base::_M_hook (7,401,480 samples, 0.04%)</title><rect x="471.9" y="309" width="0.6" height="15.0" fill="rgb(244,179,42)" rx="2" ry="2" />
+<text  x="474.87" y="319.5" ></text>
+</g>
+<g >
+<title>_raw_spin_unlock_irqrestore (4,400,880 samples, 0.03%)</title><rect x="459.8" y="117" width="0.4" height="15.0" fill="rgb(228,106,25)" rx="2" ry="2" />
+<text  x="462.85" y="127.5" ></text>
+</g>
+<g >
+<title>malloc@plt (1,800,360 samples, 0.01%)</title><rect x="1322.8" y="261" width="0.2" height="15.0" fill="rgb(246,192,46)" rx="2" ry="2" />
+<text  x="1325.84" y="271.5" ></text>
+</g>
+<g >
+<title>unlink_chunk.isra.0 (2,800,560 samples, 0.02%)</title><rect x="416.6" y="245" width="0.3" height="15.0" fill="rgb(248,198,47)" rx="2" ry="2" />
+<text  x="419.64" y="255.5" ></text>
+</g>
+<g >
+<title>alloc_pages_mpol (31,406,280 samples, 0.18%)</title><rect x="459.3" y="181" width="2.5" height="15.0" fill="rgb(254,227,54)" rx="2" ry="2" />
+<text  x="462.27" y="191.5" ></text>
+</g>
+<g >
+<title>asm_exc_page_fault (247,649,520 samples, 1.45%)</title><rect x="388.2" y="293" width="20.0" height="15.0" fill="rgb(225,93,22)" rx="2" ry="2" />
+<text  x="391.20" y="303.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::erase_from&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::less&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (815,363,040 samples, 4.77%)</title><rect x="538.5" y="309" width="65.8" height="15.0" fill="rgb(230,115,27)" rx="2" ry="2" />
+<text  x="541.46" y="319.5" >void lo..</text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::rest&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::greater&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (3,800,760 samples, 0.02%)</title><rect x="1367.6" y="293" width="0.3" height="15.0" fill="rgb(206,8,2)" rx="2" ry="2" />
+<text  x="1370.63" y="303.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::cancel (1,310,862,120 samples, 7.66%)</title><rect x="14.1" y="325" width="105.7" height="15.0" fill="rgb(248,202,48)" rx="2" ry="2" />
+<text  x="17.07" y="335.5" >lob::OrderBo..</text>
+</g>
+<g >
+<title>_int_free_maybe_consolidate (61,812,360 samples, 0.36%)</title><rect x="199.4" y="293" width="4.9" height="15.0" fill="rgb(244,183,43)" rx="2" ry="2" />
+<text  x="202.35" y="303.5" ></text>
+</g>
+<g >
+<title>operator new (55,611,120 samples, 0.33%)</title><rect x="1054.4" y="277" width="4.5" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="1057.44" y="287.5" ></text>
+</g>
+<g >
+<title>_int_malloc (106,021,200 samples, 0.62%)</title><rect x="730.1" y="229" width="8.5" height="15.0" fill="rgb(215,47,11)" rx="2" ry="2" />
+<text  x="733.06" y="239.5" ></text>
+</g>
+<g >
+<title>all (17,104,020,120 samples, 100%)</title><rect x="10.0" y="405" width="1380.0" height="15.0" fill="rgb(213,39,9)" rx="2" ry="2" />
+<text  x="13.00" y="415.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_increment (24,604,920 samples, 0.14%)</title><rect x="462.6" y="309" width="1.9" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="465.56" y="319.5" ></text>
+</g>
+<g >
+<title>std::_Hashtable&lt;unsigned long, std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt;, std::allocator&lt;std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt; &gt;, std::__detail::_Select1st, std::equal_to&lt;unsigned long&gt;, std::hash&lt;unsigned long&gt;, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits&lt;false, false, true&gt; &gt;::_M_rehash (10,402,080 samples, 0.06%)</title><rect x="434.6" y="277" width="0.9" height="15.0" fill="rgb(205,3,0)" rx="2" ry="2" />
+<text  x="437.62" y="287.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::rest&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::greater&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (1,605,321,000 samples, 9.39%)</title><rect x="1071.0" y="277" width="129.6" height="15.0" fill="rgb(206,8,2)" rx="2" ry="2" />
+<text  x="1074.03" y="287.5" >void lob::OrderB..</text>
+</g>
+<g >
+<title>std::pair&lt;std::__detail::_Node_iterator&lt;std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt;, false, false&gt;, bool&gt; std::_Hashtable&lt;unsigned long, std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt;, std::allocator&lt;std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt; &gt;, std::__detail::_Select1st, std::equal_to&lt;unsigned long&gt;, std::hash&lt;unsigned long&gt;, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits&lt;false, false, true&gt; &gt;::_M_emplace&lt;unsigned long&amp;, replay::FeedBook::Entry&gt; (3,000,600 samples, 0.02%)</title><rect x="474.0" y="309" width="0.3" height="15.0" fill="rgb(242,172,41)" rx="2" ry="2" />
+<text  x="477.02" y="319.5" ></text>
+</g>
+<g >
+<title>malloc (39,007,800 samples, 0.23%)</title><rect x="1323.4" y="245" width="3.1" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="1326.37" y="255.5" ></text>
+</g>
+<g >
+<title>_int_free (6,601,320 samples, 0.04%)</title><rect x="387.7" y="293" width="0.5" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="390.67" y="303.5" ></text>
+</g>
+<g >
+<title>__list_del_entry_valid_or_report (5,801,160 samples, 0.03%)</title><rect x="401.4" y="133" width="0.5" height="15.0" fill="rgb(243,176,42)" rx="2" ry="2" />
+<text  x="404.44" y="143.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::erase_from&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::less&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (59,211,840 samples, 0.35%)</title><rect x="1378.2" y="325" width="4.7" height="15.0" fill="rgb(230,115,27)" rx="2" ry="2" />
+<text  x="1381.17" y="335.5" ></text>
+</g>
+<g >
+<title>alloc_pages_mpol (79,815,960 samples, 0.47%)</title><rect x="400.9" y="197" width="6.5" height="15.0" fill="rgb(254,227,54)" rx="2" ry="2" />
+<text  x="403.92" y="207.5" ></text>
+</g>
+<g >
+<title>operator delete (62,412,480 samples, 0.36%)</title><rect x="1368.2" y="325" width="5.0" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="1371.16" y="335.5" ></text>
+</g>
+<g >
+<title>__mem_cgroup_charge (52,610,520 samples, 0.31%)</title><rect x="392.4" y="213" width="4.2" height="15.0" fill="rgb(218,60,14)" rx="2" ry="2" />
+<text  x="395.38" y="223.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::cancel (181,636,320 samples, 1.06%)</title><rect x="209.3" y="309" width="14.6" height="15.0" fill="rgb(248,202,48)" rx="2" ry="2" />
+<text  x="212.26" y="319.5" ></text>
+</g>
+<g >
+<title>std::__detail::_Prime_rehash_policy::_M_need_rehash (2,000,400 samples, 0.01%)</title><rect x="435.5" y="277" width="0.1" height="15.0" fill="rgb(228,109,26)" rx="2" ry="2" />
+<text  x="438.46" y="287.5" ></text>
+</g>
+<g >
+<title>_int_free (18,203,640 samples, 0.11%)</title><rect x="765.2" y="229" width="1.5" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="768.25" y="239.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_rebalance_for_erase (85,017,000 samples, 0.50%)</title><rect x="465.0" y="309" width="6.9" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="468.01" y="319.5" ></text>
+</g>
+<g >
+<title>_int_free (5,001,000 samples, 0.03%)</title><rect x="1367.2" y="261" width="0.4" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="1370.23" y="271.5" ></text>
+</g>
+<g >
+<title>mod_memcg_lruvec_state (2,200,440 samples, 0.01%)</title><rect x="400.5" y="165" width="0.2" height="15.0" fill="rgb(224,91,21)" rx="2" ry="2" />
+<text  x="403.49" y="175.5" ></text>
+</g>
+<g >
+<title>free@plt (5,201,040 samples, 0.03%)</title><rect x="204.4" y="309" width="0.4" height="15.0" fill="rgb(229,112,26)" rx="2" ry="2" />
+<text  x="207.37" y="319.5" ></text>
+</g>
+<g >
+<title>do_anonymous_page (152,030,400 samples, 0.89%)</title><rect x="449.6" y="213" width="12.2" height="15.0" fill="rgb(238,155,37)" rx="2" ry="2" />
+<text  x="452.57" y="223.5" ></text>
+</g>
+<g >
+<title>filemap_read (111,222,240 samples, 0.65%)</title><rect x="435.6" y="197" width="9.0" height="15.0" fill="rgb(246,192,46)" rx="2" ry="2" />
+<text  x="438.62" y="207.5" ></text>
+</g>
+<g >
+<title>std::__detail::_List_node_base::_M_unhook (19,203,840 samples, 0.11%)</title><rect x="472.5" y="309" width="1.5" height="15.0" fill="rgb(227,104,24)" rx="2" ry="2" />
+<text  x="475.47" y="319.5" ></text>
+</g>
+<g >
+<title>free_pages_and_swap_cache (21,804,360 samples, 0.13%)</title><rect x="152.6" y="101" width="1.8" height="15.0" fill="rgb(222,82,19)" rx="2" ry="2" />
+<text  x="155.61" y="111.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::erase_from&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::greater&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (795,759,120 samples, 4.65%)</title><rect x="474.3" y="309" width="64.2" height="15.0" fill="rgb(247,193,46)" rx="2" ry="2" />
+<text  x="477.26" y="319.5" >void lo..</text>
+</g>
+<g >
+<title>exc_page_fault (247,649,520 samples, 1.45%)</title><rect x="388.2" y="277" width="20.0" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="391.20" y="287.5" ></text>
+</g>
+<g >
+<title>operator new (68,013,600 samples, 0.40%)</title><rect x="417.3" y="293" width="5.5" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="420.32" y="303.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::execute (33,006,600 samples, 0.19%)</title><rect x="1326.5" y="293" width="2.7" height="15.0" fill="rgb(238,152,36)" rx="2" ry="2" />
+<text  x="1329.52" y="303.5" ></text>
+</g>
+<g >
+<title>asm_sysvec_apic_timer_interrupt (1,400,280 samples, 0.01%)</title><rect x="1054.3" y="261" width="0.1" height="15.0" fill="rgb(232,127,30)" rx="2" ry="2" />
+<text  x="1057.32" y="271.5" ></text>
+</g>
+<g >
+<title>exc_page_fault (1,400,280 samples, 0.01%)</title><rect x="434.5" y="213" width="0.1" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="437.51" y="223.5" ></text>
+</g>
+<g >
+<title>_raw_spin_unlock_irqrestore (3,600,720 samples, 0.02%)</title><rect x="401.9" y="133" width="0.3" height="15.0" fill="rgb(228,106,25)" rx="2" ry="2" />
+<text  x="404.91" y="143.5" ></text>
+</g>
+<g >
+<title>_raw_spin_unlock (3,400,680 samples, 0.02%)</title><rect x="402.3" y="149" width="0.3" height="15.0" fill="rgb(223,85,20)" rx="2" ry="2" />
+<text  x="405.28" y="159.5" ></text>
+</g>
+<g >
+<title>unlink_chunk.isra.0 (9,601,920 samples, 0.06%)</title><rect x="203.5" y="261" width="0.8" height="15.0" fill="rgb(248,198,47)" rx="2" ry="2" />
+<text  x="206.52" y="271.5" ></text>
+</g>
+<g >
+<title>malloc (3,000,600 samples, 0.02%)</title><rect x="1322.6" y="261" width="0.2" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="1325.60" y="271.5" ></text>
+</g>
+<g >
+<title>std::vector&lt;replay::Record, std::allocator&lt;replay::Record&gt; &gt;::_M_default_append (219,643,920 samples, 1.28%)</title><rect x="444.6" y="293" width="17.7" height="15.0" fill="rgb(214,44,10)" rx="2" ry="2" />
+<text  x="447.60" y="303.5" ></text>
+</g>
+<g >
+<title>folio_add_lru_vma (6,601,320 samples, 0.04%)</title><rect x="399.6" y="213" width="0.5" height="15.0" fill="rgb(252,216,51)" rx="2" ry="2" />
+<text  x="402.57" y="223.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::validate (61,212,240 samples, 0.36%)</title><rect x="1329.2" y="293" width="4.9" height="15.0" fill="rgb(226,97,23)" rx="2" ry="2" />
+<text  x="1332.19" y="303.5" ></text>
+</g>
+<g >
+<title>exc_page_fault (196,239,240 samples, 1.15%)</title><rect x="446.5" y="261" width="15.8" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="449.47" y="271.5" ></text>
+</g>
+<g >
+<title>malloc (56,611,320 samples, 0.33%)</title><rect x="418.2" y="277" width="4.6" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="421.24" y="287.5" ></text>
+</g>
+<g >
+<title>__alloc_frozen_pages_noprof (30,206,040 samples, 0.18%)</title><rect x="459.3" y="165" width="2.5" height="15.0" fill="rgb(228,109,26)" rx="2" ry="2" />
+<text  x="462.32" y="175.5" ></text>
+</g>
+<g >
+<title>get_mem_cgroup_from_mm (2,800,560 samples, 0.02%)</title><rect x="453.2" y="181" width="0.3" height="15.0" fill="rgb(218,61,14)" rx="2" ry="2" />
+<text  x="456.25" y="191.5" ></text>
+</g>
+<g >
+<title>_int_malloc (10,002,000 samples, 0.06%)</title><rect x="1199.7" y="229" width="0.9" height="15.0" fill="rgb(215,47,11)" rx="2" ry="2" />
+<text  x="1202.74" y="239.5" ></text>
+</g>
+<g >
+<title>__x64_sys_munmap (35,207,040 samples, 0.21%)</title><rect x="151.6" y="261" width="2.8" height="15.0" fill="rgb(206,7,1)" rx="2" ry="2" />
+<text  x="154.58" y="271.5" ></text>
+</g>
+<g >
+<title>main (15,471,893,760 samples, 90.46%)</title><rect x="119.8" y="325" width="1248.4" height="15.0" fill="rgb(243,179,42)" rx="2" ry="2" />
+<text  x="122.85" y="335.5" >main</text>
+</g>
+<g >
+<title>_int_free (344,468,880 samples, 2.01%)</title><rect x="171.6" y="293" width="27.8" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="174.56" y="303.5" >_..</text>
+</g>
+<g >
+<title>folio_add_new_anon_rmap (6,001,200 samples, 0.04%)</title><rect x="458.6" y="197" width="0.5" height="15.0" fill="rgb(233,133,31)" rx="2" ry="2" />
+<text  x="461.62" y="207.5" ></text>
+</g>
+<g >
+<title>exc_page_fault (1,800,360 samples, 0.01%)</title><rect x="1322.4" y="245" width="0.2" height="15.0" fill="rgb(212,35,8)" rx="2" ry="2" />
+<text  x="1325.44" y="255.5" ></text>
+</g>
+<g >
+<title>malloc@plt (23,604,720 samples, 0.14%)</title><rect x="698.8" y="261" width="1.9" height="15.0" fill="rgb(246,192,46)" rx="2" ry="2" />
+<text  x="701.81" y="271.5" ></text>
+</g>
+<g >
+<title>operator new (42,408,480 samples, 0.25%)</title><rect x="1197.1" y="261" width="3.5" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="1200.13" y="271.5" ></text>
+</g>
+<g >
+<title>__folio_mod_stat (6,401,280 samples, 0.04%)</title><rect x="400.2" y="197" width="0.5" height="15.0" fill="rgb(254,227,54)" rx="2" ry="2" />
+<text  x="403.16" y="207.5" ></text>
+</g>
+<g >
+<title>malloc (36,807,360 samples, 0.22%)</title><rect x="1197.6" y="245" width="3.0" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="1200.58" y="255.5" ></text>
+</g>
+<g >
+<title>__rcu_read_unlock (3,400,680 samples, 0.02%)</title><rect x="450.1" y="181" width="0.2" height="15.0" fill="rgb(253,224,53)" rx="2" ry="2" />
+<text  x="453.05" y="191.5" ></text>
+</g>
+<g >
+<title>malloc (408,281,640 samples, 2.39%)</title><rect x="705.7" y="245" width="33.0" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="708.72" y="255.5" >ma..</text>
+</g>
+<g >
+<title>malloc@plt (1,800,360 samples, 0.01%)</title><rect x="1197.0" y="261" width="0.1" height="15.0" fill="rgb(246,192,46)" rx="2" ry="2" />
+<text  x="1199.98" y="271.5" ></text>
+</g>
+<g >
+<title>__rmqueue_pcplist (7,401,480 samples, 0.04%)</title><rect x="459.6" y="133" width="0.6" height="15.0" fill="rgb(230,118,28)" rx="2" ry="2" />
+<text  x="462.61" y="143.5" ></text>
+</g>
+<g >
+<title>__libc_start_call_main (17,102,619,840 samples, 99.99%)</title><rect x="10.1" y="341" width="1379.9" height="15.0" fill="rgb(210,26,6)" rx="2" ry="2" />
+<text  x="13.11" y="351.5" >__libc_start_call_main</text>
+</g>
+<g >
+<title>folios_put_refs (1,600,320 samples, 0.01%)</title><rect x="458.5" y="165" width="0.1" height="15.0" fill="rgb(254,229,54)" rx="2" ry="2" />
+<text  x="461.49" y="175.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (21,204,240 samples, 0.12%)</title><rect x="536.8" y="293" width="1.7" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="539.75" y="303.5" ></text>
+</g>
+<g >
+<title>_raw_spin_unlock_irqrestore (7,601,520 samples, 0.04%)</title><rect x="153.8" y="37" width="0.6" height="15.0" fill="rgb(228,106,25)" rx="2" ry="2" />
+<text  x="156.76" y="47.5" ></text>
+</g>
+<g >
+<title>_int_malloc (16,603,320 samples, 0.10%)</title><rect x="421.5" y="261" width="1.3" height="15.0" fill="rgb(215,47,11)" rx="2" ry="2" />
+<text  x="424.47" y="271.5" ></text>
+</g>
+<g >
+<title>operator new (43,808,760 samples, 0.26%)</title><rect x="1323.0" y="261" width="3.5" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="1325.99" y="271.5" ></text>
+</g>
+<g >
+<title>__tlb_batch_free_encoded_pages (21,804,360 samples, 0.13%)</title><rect x="152.6" y="117" width="1.8" height="15.0" fill="rgb(205,3,0)" rx="2" ry="2" />
+<text  x="155.61" y="127.5" ></text>
+</g>
+<g >
+<title>folio_remove_rmap_ptes (6,001,200 samples, 0.04%)</title><rect x="152.1" y="133" width="0.5" height="15.0" fill="rgb(219,68,16)" rx="2" ry="2" />
+<text  x="155.09" y="143.5" ></text>
+</g>
+<g >
+<title>__pte_offset_map_lock (53,210,640 samples, 0.31%)</title><rect x="453.5" y="197" width="4.3" height="15.0" fill="rgb(240,163,39)" rx="2" ry="2" />
+<text  x="456.52" y="207.5" ></text>
+</g>
+<g >
+<title>operator delete (11,402,280 samples, 0.07%)</title><rect x="700.7" y="261" width="0.9" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="703.72" y="271.5" ></text>
+</g>
+<g >
+<title>post_alloc_hook (16,603,320 samples, 0.10%)</title><rect x="460.4" y="133" width="1.4" height="15.0" fill="rgb(227,104,24)" rx="2" ry="2" />
+<text  x="463.41" y="143.5" ></text>
+</g>
+<g >
+<title>_raw_spin_trylock (1,600,320 samples, 0.01%)</title><rect x="460.2" y="133" width="0.1" height="15.0" fill="rgb(222,80,19)" rx="2" ry="2" />
+<text  x="463.20" y="143.5" ></text>
+</g>
+<g >
+<title>__libc_start_main@@GLIBC_2.34 (17,102,619,840 samples, 99.99%)</title><rect x="10.1" y="357" width="1379.9" height="15.0" fill="rgb(229,113,27)" rx="2" ry="2" />
+<text  x="13.11" y="367.5" >__libc_start_main@@GLIBC_2.34</text>
+</g>
+<g >
+<title>__munmap (35,207,040 samples, 0.21%)</title><rect x="151.6" y="309" width="2.8" height="15.0" fill="rgb(211,29,7)" rx="2" ry="2" />
+<text  x="154.58" y="319.5" ></text>
+</g>
+<g >
+<title>_int_free (62,212,440 samples, 0.36%)</title><rect x="411.0" y="277" width="5.0" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="413.98" y="287.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (7,801,560 samples, 0.05%)</title><rect x="1367.0" y="277" width="0.6" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="1370.00" y="287.5" ></text>
+</g>
+<g >
+<title>clear_page_erms (15,403,080 samples, 0.09%)</title><rect x="460.5" y="117" width="1.3" height="15.0" fill="rgb(229,113,27)" rx="2" ry="2" />
+<text  x="463.51" y="127.5" ></text>
+</g>
+<g >
+<title>charge_memcg (36,207,240 samples, 0.21%)</title><rect x="450.3" y="181" width="2.9" height="15.0" fill="rgb(242,170,40)" rx="2" ry="2" />
+<text  x="453.33" y="191.5" ></text>
+</g>
+<g >
+<title>memcg1_commit_charge (39,807,960 samples, 0.23%)</title><rect x="392.5" y="181" width="3.3" height="15.0" fill="rgb(219,66,15)" rx="2" ry="2" />
+<text  x="395.55" y="191.5" ></text>
+</g>
+<g >
+<title>_raw_spin_unlock_irqrestore (5,201,040 samples, 0.03%)</title><rect x="399.6" y="181" width="0.5" height="15.0" fill="rgb(228,106,25)" rx="2" ry="2" />
+<text  x="402.65" y="191.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (3,800,760 samples, 0.02%)</title><rect x="697.3" y="261" width="0.4" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="700.35" y="271.5" ></text>
+</g>
+<g >
+<title>vma_alloc_folio_noprof (31,806,360 samples, 0.19%)</title><rect x="459.3" y="197" width="2.5" height="15.0" fill="rgb(218,61,14)" rx="2" ry="2" />
+<text  x="462.27" y="207.5" ></text>
+</g>
+<g >
+<title>asm_exc_page_fault (1,800,360 samples, 0.01%)</title><rect x="1322.4" y="261" width="0.2" height="15.0" fill="rgb(225,93,22)" rx="2" ry="2" />
+<text  x="1325.44" y="271.5" ></text>
+</g>
+<g >
+<title>vms_complete_munmap_vmas (35,207,040 samples, 0.21%)</title><rect x="151.6" y="197" width="2.8" height="15.0" fill="rgb(216,52,12)" rx="2" ry="2" />
+<text  x="154.58" y="207.5" ></text>
+</g>
+<g >
+<title>___pte_offset_map (4,600,920 samples, 0.03%)</title><rect x="454.4" y="181" width="0.3" height="15.0" fill="rgb(236,142,34)" rx="2" ry="2" />
+<text  x="457.36" y="191.5" ></text>
+</g>
+<g >
+<title>malloc@plt (2,400,480 samples, 0.01%)</title><rect x="417.1" y="293" width="0.2" height="15.0" fill="rgb(246,192,46)" rx="2" ry="2" />
+<text  x="420.13" y="303.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::modify (20,804,160 samples, 0.12%)</title><rect x="223.9" y="309" width="1.7" height="15.0" fill="rgb(229,111,26)" rx="2" ry="2" />
+<text  x="226.92" y="319.5" ></text>
+</g>
+<g >
+<title>std::pair&lt;std::__detail::_Node_iterator&lt;std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt;, false, false&gt;, bool&gt; std::_Hashtable&lt;unsigned long, std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt;, std::allocator&lt;std::pair&lt;unsigned long const, replay::FeedBook::Entry&gt; &gt;, std::__detail::_Select1st, std::equal_to&lt;unsigned long&gt;, std::hash&lt;unsigned long&gt;, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits&lt;false, false, true&gt; &gt;::_M_emplace&lt;unsigned long&amp;, replay::FeedBook::Entry&gt; (149,229,840 samples, 0.87%)</title><rect x="423.6" y="293" width="12.0" height="15.0" fill="rgb(242,172,41)" rx="2" ry="2" />
+<text  x="426.58" y="303.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_decrement (28,805,760 samples, 0.17%)</title><rect x="1058.9" y="277" width="2.3" height="15.0" fill="rgb(238,152,36)" rx="2" ry="2" />
+<text  x="1061.92" y="287.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (75,615,120 samples, 0.44%)</title><rect x="657.5" y="293" width="6.1" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="660.50" y="303.5" ></text>
+</g>
+<g >
+<title>_IO_fread (111,222,240 samples, 0.65%)</title><rect x="435.6" y="293" width="9.0" height="15.0" fill="rgb(233,132,31)" rx="2" ry="2" />
+<text  x="438.62" y="303.5" ></text>
+</g>
+<g >
+<title>_start (17,102,619,840 samples, 99.99%)</title><rect x="10.1" y="373" width="1379.9" height="15.0" fill="rgb(245,185,44)" rx="2" ry="2" />
+<text  x="13.11" y="383.5" >_start</text>
+</g>
+<g >
+<title>__alloc_frozen_pages_noprof (79,015,800 samples, 0.46%)</title><rect x="401.0" y="181" width="6.3" height="15.0" fill="rgb(228,109,26)" rx="2" ry="2" />
+<text  x="403.95" y="191.5" ></text>
+</g>
+<g >
+<title>__lruvec_stat_mod_folio (1,800,360 samples, 0.01%)</title><rect x="152.4" y="117" width="0.2" height="15.0" fill="rgb(246,191,45)" rx="2" ry="2" />
+<text  x="155.43" y="127.5" ></text>
+</g>
+<g >
+<title>page_counter_try_charge (1,400,280 samples, 0.01%)</title><rect x="395.9" y="165" width="0.1" height="15.0" fill="rgb(233,132,31)" rx="2" ry="2" />
+<text  x="398.85" y="175.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_insert_and_rebalance (72,414,480 samples, 0.42%)</title><rect x="1061.2" y="277" width="5.9" height="15.0" fill="rgb(225,94,22)" rx="2" ry="2" />
+<text  x="1064.25" y="287.5" ></text>
+</g>
+<g >
+<title>do_anonymous_page (190,238,040 samples, 1.11%)</title><rect x="392.1" y="229" width="15.3" height="15.0" fill="rgb(238,155,37)" rx="2" ry="2" />
+<text  x="395.06" y="239.5" ></text>
+</g>
+<g >
+<title>__rmqueue_pcplist (9,801,960 samples, 0.06%)</title><rect x="401.4" y="149" width="0.8" height="15.0" fill="rgb(230,118,28)" rx="2" ry="2" />
+<text  x="404.41" y="159.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (586,317,240 samples, 3.43%)</title><rect x="157.1" y="309" width="47.3" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="160.07" y="319.5" >cfre..</text>
+</g>
+<g >
+<title>vma_alloc_folio_noprof (81,016,200 samples, 0.47%)</title><rect x="400.9" y="213" width="6.5" height="15.0" fill="rgb(218,61,14)" rx="2" ry="2" />
+<text  x="403.87" y="223.5" ></text>
+</g>
+<g >
+<title>replay_latency (17,104,020,120 samples, 100.00%)</title><rect x="10.0" y="389" width="1380.0" height="15.0" fill="rgb(223,86,20)" rx="2" ry="2" />
+<text  x="13.00" y="399.5" >replay_latency</text>
+</g>
+<g >
+<title>vms_clear_ptes (35,207,040 samples, 0.21%)</title><rect x="151.6" y="181" width="2.8" height="15.0" fill="rgb(206,4,1)" rx="2" ry="2" />
+<text  x="154.58" y="191.5" ></text>
+</g>
+<g >
+<title>unlink_chunk.isra.0 (1,400,280 samples, 0.01%)</title><rect x="738.5" y="213" width="0.1" height="15.0" fill="rgb(248,198,47)" rx="2" ry="2" />
+<text  x="741.50" y="223.5" ></text>
+</g>
+<g >
+<title>page_counter_try_charge (1,400,280 samples, 0.01%)</title><rect x="453.1" y="149" width="0.1" height="15.0" fill="rgb(233,132,31)" rx="2" ry="2" />
+<text  x="456.13" y="159.5" ></text>
+</g>
+<g >
+<title>vma_start_read (1,600,320 samples, 0.01%)</title><rect x="408.1" y="245" width="0.1" height="15.0" fill="rgb(227,101,24)" rx="2" ry="2" />
+<text  x="411.06" y="255.5" ></text>
+</g>
+<g >
+<title>_int_free (16,003,200 samples, 0.09%)</title><rect x="603.0" y="277" width="1.3" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="605.96" y="287.5" ></text>
+</g>
+<g >
+<title>malloc_consolidate (10,802,160 samples, 0.06%)</title><rect x="416.0" y="261" width="0.9" height="15.0" fill="rgb(239,159,38)" rx="2" ry="2" />
+<text  x="419.00" y="271.5" ></text>
+</g>
+<g >
+<title>malloc (23,804,760 samples, 0.14%)</title><rect x="432.7" y="261" width="1.9" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="435.70" y="271.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (38,607,720 samples, 0.23%)</title><rect x="10.1" y="325" width="3.1" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="13.13" y="335.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (25,405,080 samples, 0.15%)</title><rect x="602.2" y="293" width="2.1" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="605.20" y="303.5" ></text>
+</g>
+<g >
+<title>void replay::apply&lt;lob::OrderBook&lt;lob::CountingListener&gt; &gt; (9,468,093,240 samples, 55.36%)</title><rect x="604.3" y="309" width="763.9" height="15.0" fill="rgb(238,156,37)" rx="2" ry="2" />
+<text  x="607.25" y="319.5" >void replay::apply&lt;lob::OrderBook&lt;lob::CountingListener&gt; &gt;</text>
+</g>
+<g >
+<title>operator new (458,891,760 samples, 2.68%)</title><rect x="701.6" y="261" width="37.1" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="704.64" y="271.5" >ope..</text>
+</g>
+<g >
+<title>uncharge_folio (1,400,280 samples, 0.01%)</title><rect x="152.9" y="53" width="0.1" height="15.0" fill="rgb(222,79,19)" rx="2" ry="2" />
+<text  x="155.85" y="63.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_decrement (3,000,600 samples, 0.02%)</title><rect x="462.3" y="309" width="0.3" height="15.0" fill="rgb(238,152,36)" rx="2" ry="2" />
+<text  x="465.32" y="319.5" ></text>
+</g>
+<g >
+<title>__list_del_entry_valid_or_report (2,600,520 samples, 0.02%)</title><rect x="459.6" y="117" width="0.2" height="15.0" fill="rgb(243,176,42)" rx="2" ry="2" />
+<text  x="462.64" y="127.5" ></text>
+</g>
+<g >
+<title>std::__detail::_Prime_rehash_policy::_M_need_rehash (9,601,920 samples, 0.06%)</title><rect x="422.8" y="293" width="0.8" height="15.0" fill="rgb(228,109,26)" rx="2" ry="2" />
+<text  x="425.81" y="303.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::execute (1,134,826,920 samples, 6.63%)</title><rect x="675.2" y="277" width="91.5" height="15.0" fill="rgb(238,152,36)" rx="2" ry="2" />
+<text  x="678.15" y="287.5" >lob::Order..</text>
+</g>
+<g >
+<title>malloc (13,202,640 samples, 0.08%)</title><rect x="697.7" y="261" width="1.1" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="700.75" y="271.5" ></text>
+</g>
+<g >
+<title>_int_free (13,402,680 samples, 0.08%)</title><rect x="537.4" y="277" width="1.1" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="540.38" y="287.5" ></text>
+</g>
+<g >
+<title>operator new (28,405,680 samples, 0.17%)</title><rect x="432.3" y="277" width="2.3" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="435.33" y="287.5" ></text>
+</g>
+<g >
+<title>malloc (1,400,280 samples, 0.01%)</title><rect x="432.1" y="277" width="0.1" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="435.10" y="287.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_rebalance_for_erase (19,003,800 samples, 0.11%)</title><rect x="738.7" y="261" width="1.5" height="15.0" fill="rgb(205,2,0)" rx="2" ry="2" />
+<text  x="741.66" y="271.5" ></text>
+</g>
+<g >
+<title>pfn_pte (1,600,320 samples, 0.01%)</title><rect x="400.7" y="213" width="0.2" height="15.0" fill="rgb(231,122,29)" rx="2" ry="2" />
+<text  x="403.73" y="223.5" ></text>
+</g>
+<g >
+<title>post_alloc_hook (59,211,840 samples, 0.35%)</title><rect x="402.6" y="149" width="4.7" height="15.0" fill="rgb(227,104,24)" rx="2" ry="2" />
+<text  x="405.55" y="159.5" ></text>
+</g>
+<g >
+<title>unsigned int lob::OrderBook&lt;lob::CountingListener&gt;::match&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::less&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (26,205,240 samples, 0.15%)</title><rect x="1068.9" y="277" width="2.1" height="15.0" fill="rgb(226,98,23)" rx="2" ry="2" />
+<text  x="1071.92" y="287.5" ></text>
+</g>
+<g >
+<title>std::_Rb_tree_insert_and_rebalance (5,801,160 samples, 0.03%)</title><rect x="464.5" y="309" width="0.5" height="15.0" fill="rgb(225,94,22)" rx="2" ry="2" />
+<text  x="467.54" y="319.5" ></text>
+</g>
+<g >
+<title>do_vmi_align_munmap (35,207,040 samples, 0.21%)</title><rect x="151.6" y="213" width="2.8" height="15.0" fill="rgb(211,29,7)" rx="2" ry="2" />
+<text  x="154.58" y="223.5" ></text>
+</g>
+<g >
+<title>entry_SYSCALL_64_after_hwframe (35,207,040 samples, 0.21%)</title><rect x="151.6" y="293" width="2.8" height="15.0" fill="rgb(218,63,15)" rx="2" ry="2" />
+<text  x="154.58" y="303.5" ></text>
+</g>
+<g >
+<title>operator delete (1,600,320 samples, 0.01%)</title><rect x="1334.1" y="293" width="0.2" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="1337.12" y="303.5" ></text>
+</g>
+<g >
+<title>operator new (9,201,840 samples, 0.05%)</title><rect x="229.0" y="309" width="0.8" height="15.0" fill="rgb(216,51,12)" rx="2" ry="2" />
+<text  x="232.02" y="319.5" ></text>
+</g>
+<g >
+<title>__vm_munmap (35,207,040 samples, 0.21%)</title><rect x="151.6" y="245" width="2.8" height="15.0" fill="rgb(231,121,28)" rx="2" ry="2" />
+<text  x="154.58" y="255.5" ></text>
+</g>
+<g >
+<title>charge_memcg (44,208,840 samples, 0.26%)</title><rect x="392.4" y="197" width="3.6" height="15.0" fill="rgb(242,170,40)" rx="2" ry="2" />
+<text  x="395.42" y="207.5" ></text>
+</g>
+<g >
+<title>asm_exc_page_fault (1,400,280 samples, 0.01%)</title><rect x="434.5" y="229" width="0.1" height="15.0" fill="rgb(225,93,22)" rx="2" ry="2" />
+<text  x="437.51" y="239.5" ></text>
+</g>
+<g >
+<title>_int_free (51,610,320 samples, 0.30%)</title><rect x="659.4" y="277" width="4.2" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="662.43" y="287.5" ></text>
+</g>
+<g >
+<title>_int_malloc (6,001,200 samples, 0.04%)</title><rect x="434.1" y="245" width="0.5" height="15.0" fill="rgb(215,47,11)" rx="2" ry="2" />
+<text  x="437.14" y="255.5" ></text>
+</g>
+<g >
+<title>folio_batch_move_lru (7,601,520 samples, 0.04%)</title><rect x="458.0" y="181" width="0.6" height="15.0" fill="rgb(207,10,2)" rx="2" ry="2" />
+<text  x="461.01" y="191.5" ></text>
+</g>
+<g >
+<title>_copy_to_iter (111,222,240 samples, 0.65%)</title><rect x="435.6" y="165" width="9.0" height="15.0" fill="rgb(227,105,25)" rx="2" ry="2" />
+<text  x="438.62" y="175.5" ></text>
+</g>
+<g >
+<title>_dl_start_user (1,400,280 samples, 0.01%)</title><rect x="10.0" y="373" width="0.1" height="15.0" fill="rgb(236,145,34)" rx="2" ry="2" />
+<text  x="13.00" y="383.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (10,402,080 samples, 0.06%)</title><rect x="1350.9" y="277" width="0.9" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="1353.93" y="287.5" ></text>
+</g>
+<g >
+<title>cfree@GLIBC_2.2.5 (28,405,680 samples, 0.17%)</title><rect x="764.4" y="245" width="2.3" height="15.0" fill="rgb(233,131,31)" rx="2" ry="2" />
+<text  x="767.42" y="255.5" ></text>
+</g>
+<g >
+<title>vfs_read (111,222,240 samples, 0.65%)</title><rect x="435.6" y="213" width="9.0" height="15.0" fill="rgb(224,88,21)" rx="2" ry="2" />
+<text  x="438.62" y="223.5" ></text>
+</g>
+<g >
+<title>copy_page_to_iter (111,222,240 samples, 0.65%)</title><rect x="435.6" y="181" width="9.0" height="15.0" fill="rgb(209,22,5)" rx="2" ry="2" />
+<text  x="438.62" y="191.5" ></text>
+</g>
+<g >
+<title>entry_SYSCALL_64_after_hwframe (111,222,240 samples, 0.65%)</title><rect x="435.6" y="261" width="9.0" height="15.0" fill="rgb(218,63,15)" rx="2" ry="2" />
+<text  x="438.62" y="271.5" ></text>
+</g>
+<g >
+<title>try_charge_memcg (2,800,560 samples, 0.02%)</title><rect x="395.8" y="181" width="0.2" height="15.0" fill="rgb(210,27,6)" rx="2" ry="2" />
+<text  x="398.76" y="191.5" ></text>
+</g>
+<g >
+<title>free_frozen_page_commit (9,201,840 samples, 0.05%)</title><rect x="153.6" y="53" width="0.8" height="15.0" fill="rgb(248,199,47)" rx="2" ry="2" />
+<text  x="156.63" y="63.5" ></text>
+</g>
+<g >
+<title>__handle_mm_fault (155,231,040 samples, 0.91%)</title><rect x="449.4" y="229" width="12.5" height="15.0" fill="rgb(207,9,2)" rx="2" ry="2" />
+<text  x="452.37" y="239.5" ></text>
+</g>
+<g >
+<title>unsigned int lob::OrderBook&lt;lob::CountingListener&gt;::match&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::greater&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (22,604,520 samples, 0.13%)</title><rect x="1067.1" y="277" width="1.8" height="15.0" fill="rgb(243,176,42)" rx="2" ry="2" />
+<text  x="1070.09" y="287.5" ></text>
+</g>
+<g >
+<title>_int_free_maybe_consolidate (10,802,160 samples, 0.06%)</title><rect x="416.0" y="277" width="0.9" height="15.0" fill="rgb(244,183,43)" rx="2" ry="2" />
+<text  x="419.00" y="287.5" ></text>
+</g>
+<g >
+<title>get_page_from_freelist (74,614,920 samples, 0.44%)</title><rect x="401.3" y="165" width="6.0" height="15.0" fill="rgb(252,218,52)" rx="2" ry="2" />
+<text  x="404.31" y="175.5" ></text>
+</g>
+<g >
+<title>get_mem_cgroup_from_mm (8,001,600 samples, 0.05%)</title><rect x="396.0" y="197" width="0.6" height="15.0" fill="rgb(218,61,14)" rx="2" ry="2" />
+<text  x="398.98" y="207.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::rest&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::less&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (1,561,312,200 samples, 9.13%)</title><rect x="1200.6" y="277" width="125.9" height="15.0" fill="rgb(240,161,38)" rx="2" ry="2" />
+<text  x="1203.55" y="287.5" >void lob::Order..</text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::validate (3,566,113,080 samples, 20.85%)</title><rect x="766.7" y="277" width="287.7" height="15.0" fill="rgb(226,97,23)" rx="2" ry="2" />
+<text  x="769.71" y="287.5" >lob::OrderBook&lt;lob::CountingListener&gt;:..</text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::erase_from&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::greater&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (187,637,520 samples, 1.10%)</title><rect x="1336.6" y="293" width="15.2" height="15.0" fill="rgb(247,193,46)" rx="2" ry="2" />
+<text  x="1339.63" y="303.5" ></text>
+</g>
+<g >
+<title>__mem_cgroup_charge (42,608,520 samples, 0.25%)</title><rect x="450.0" y="197" width="3.5" height="15.0" fill="rgb(218,60,14)" rx="2" ry="2" />
+<text  x="453.04" y="207.5" ></text>
+</g>
+<g >
+<title>folios_put_refs (20,604,120 samples, 0.12%)</title><rect x="152.7" y="85" width="1.7" height="15.0" fill="rgb(254,229,54)" rx="2" ry="2" />
+<text  x="155.71" y="95.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::add (55,411,080 samples, 0.32%)</title><rect x="204.8" y="309" width="4.5" height="15.0" fill="rgb(246,192,45)" rx="2" ry="2" />
+<text  x="207.79" y="319.5" ></text>
+</g>
+<g >
+<title>_int_free (15,803,160 samples, 0.09%)</title><rect x="751.6" y="229" width="1.2" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="754.56" y="239.5" ></text>
+</g>
+<g >
+<title>lob::OrderBook&lt;lob::CountingListener&gt;::add (8,215,842,840 samples, 48.03%)</title><rect x="663.6" y="293" width="662.9" height="15.0" fill="rgb(246,192,45)" rx="2" ry="2" />
+<text  x="666.65" y="303.5" >lob::OrderBook&lt;lob::CountingListener&gt;::add</text>
+</g>
+<g >
+<title>_raw_spin_lock (30,806,160 samples, 0.18%)</title><rect x="397.0" y="197" width="2.5" height="15.0" fill="rgb(239,160,38)" rx="2" ry="2" />
+<text  x="400.03" y="207.5" ></text>
+</g>
+<g >
+<title>_int_free (6,401,280 samples, 0.04%)</title><rect x="657.0" y="293" width="0.5" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="659.98" y="303.5" ></text>
+</g>
+<g >
+<title>unmap_page_range (35,207,040 samples, 0.21%)</title><rect x="151.6" y="149" width="2.8" height="15.0" fill="rgb(206,5,1)" rx="2" ry="2" />
+<text  x="154.58" y="159.5" ></text>
+</g>
+<g >
+<title>memcg1_commit_charge (31,006,200 samples, 0.18%)</title><rect x="450.5" y="165" width="2.5" height="15.0" fill="rgb(219,66,15)" rx="2" ry="2" />
+<text  x="453.49" y="175.5" ></text>
+</g>
+<g >
+<title>replay::convert_all (2,551,510,200 samples, 14.92%)</title><rect x="229.8" y="309" width="205.8" height="15.0" fill="rgb(242,172,41)" rx="2" ry="2" />
+<text  x="232.76" y="319.5" >replay::convert_all</text>
+</g>
+<g >
+<title>mas_walk (4,400,880 samples, 0.03%)</title><rect x="407.7" y="245" width="0.4" height="15.0" fill="rgb(242,170,40)" rx="2" ry="2" />
+<text  x="410.70" y="255.5" ></text>
+</g>
+<g >
+<title>malloc (2,000,400 samples, 0.01%)</title><rect x="1196.8" y="261" width="0.2" height="15.0" fill="rgb(230,119,28)" rx="2" ry="2" />
+<text  x="1199.82" y="271.5" ></text>
+</g>
+<g >
+<title>void lob::OrderBook&lt;lob::CountingListener&gt;::rest&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::less&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (2,800,560 samples, 0.02%)</title><rect x="1367.9" y="293" width="0.3" height="15.0" fill="rgb(240,161,38)" rx="2" ry="2" />
+<text  x="1370.94" y="303.5" ></text>
+</g>
+<g >
+<title>__mem_cgroup_uncharge_folios (2,600,520 samples, 0.02%)</title><rect x="152.8" y="69" width="0.2" height="15.0" fill="rgb(226,97,23)" rx="2" ry="2" />
+<text  x="155.76" y="79.5" ></text>
+</g>
+<g >
+<title>_int_free (6,401,280 samples, 0.04%)</title><rect x="1351.2" y="261" width="0.6" height="15.0" fill="rgb(247,196,46)" rx="2" ry="2" />
+<text  x="1354.25" y="271.5" ></text>
+</g>
+<g >
+<title>lock_vma_under_rcu (4,200,840 samples, 0.02%)</title><rect x="462.0" y="245" width="0.3" height="15.0" fill="rgb(251,211,50)" rx="2" ry="2" />
+<text  x="464.96" y="255.5" ></text>
+</g>
+<g >
+<title>void replay::apply&lt;lob::OrderBook&lt;lob::CountingListener&gt; &gt; (87,417,480 samples, 0.51%)</title><rect x="1382.9" y="325" width="7.1" height="15.0" fill="rgb(238,156,37)" rx="2" ry="2" />
+<text  x="1385.95" y="335.5" ></text>
+</g>
+<g >
+<title>__lruvec_stat_mod_folio (4,000,800 samples, 0.02%)</title><rect x="458.8" y="165" width="0.3" height="15.0" fill="rgb(246,191,45)" rx="2" ry="2" />
+<text  x="461.78" y="175.5" ></text>
+</g>
+<g >
+<title>free_unref_folios (10,202,040 samples, 0.06%)</title><rect x="153.5" y="69" width="0.9" height="15.0" fill="rgb(209,22,5)" rx="2" ry="2" />
+<text  x="156.55" y="79.5" ></text>
+</g>
+<g >
+<title>unmap_vmas (35,207,040 samples, 0.21%)</title><rect x="151.6" y="165" width="2.8" height="15.0" fill="rgb(243,176,42)" rx="2" ry="2" />
+<text  x="154.58" y="175.5" ></text>
+</g>
+<g >
+<title>_raw_spin_unlock_irqrestore (5,401,080 samples, 0.03%)</title><rect x="458.0" y="165" width="0.5" height="15.0" fill="rgb(228,106,25)" rx="2" ry="2" />
+<text  x="461.02" y="175.5" ></text>
+</g>
+<g >
+<title>unsigned int lob::OrderBook&lt;lob::CountingListener&gt;::match&lt;std::map&lt;long, lob::OrderBook&lt;lob::CountingListener&gt;::Level, std::greater&lt;long&gt;, std::allocator&lt;std::pair&lt;long const, lob::OrderBook&lt;lob::CountingListener&gt;::Level&gt; &gt; &gt; &gt; (156,631,320 samples, 0.92%)</title><rect x="740.2" y="261" width="12.6" height="15.0" fill="rgb(243,176,42)" rx="2" ry="2" />
+<text  x="743.20" y="271.5" ></text>
+</g>
+</g>
+</svg>
