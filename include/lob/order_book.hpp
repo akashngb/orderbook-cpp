@@ -6,13 +6,12 @@
 #pragma once
 
 #include <algorithm>
-#include <functional>
-#include <map>
 #include <optional>
 #include <vector>
 
 #include "lob/detail/flat_index.hpp"
 #include "lob/detail/pool.hpp"
+#include "lob/detail/price_ladder.hpp"
 #include "lob/types.hpp"
 
 namespace lob {
@@ -21,11 +20,8 @@ template <class Listener>
 class OrderBook {
  public:
   explicit OrderBook(Listener& listener, BookConfig cfg = {})
-      : l_(listener),
-        cfg_(cfg),
-        bids_(std::greater<Price>{}, LevelAlloc(&level_nodes_)),
-        asks_(std::less<Price>{}, LevelAlloc(&level_nodes_)) {}
-  // Orders and level nodes are owned by the pools; nothing to free one by one.
+      : l_(listener), cfg_(cfg), bids_(cfg.tick), asks_(cfg.tick) {}
+  // Orders and levels are owned by pools; nothing to free one by one.
   ~OrderBook() = default;
   OrderBook(const OrderBook&) = delete;
   OrderBook& operator=(const OrderBook&) = delete;
@@ -86,11 +82,11 @@ class OrderBook {
   // ---- queries --------------------------------------------------------------
   std::optional<Price> best_bid() const {
     if (bids_.empty()) return std::nullopt;
-    return bids_.begin()->first;
+    return bids_.best()->price;
   }
   std::optional<Price> best_ask() const {
     if (asks_.empty()) return std::nullopt;
-    return asks_.begin()->first;
+    return asks_.best()->price;
   }
   Qty volume_at(Side s, Price p) const {
     return s == Side::Buy ? volume_in(bids_, p) : volume_in(asks_, p);
@@ -155,13 +151,13 @@ class OrderBook {
       --count;
     }
   };
-  // std::map nodes are stable, so Order::level stays valid while the level exists.
-  using LevelAlloc = detail::PoolAllocator<std::pair<const Price, Level>>;
-  using Bids = std::map<Price, Level, std::greater<Price>, LevelAlloc>;
-  using Asks = std::map<Price, Level, std::less<Price>, LevelAlloc>;
+  // Levels are pool objects that never move, so Order::level stays valid
+  // while the level exists.
+  using Bids = detail::PriceLadder<Level, true>;
+  using Asks = detail::PriceLadder<Level, false>;
   using Index = detail::FlatIndex<Order*>;
 
-  bool valid_price(Price p) const { return p > 0 && p % cfg_.tick == 0; }
+  bool valid_price(Price p) const { return p > 0 && (cfg_.tick == 1 || p % cfg_.tick == 0); }
 
   LOB_PROFILE_NOINLINE std::optional<RejectReason> validate(const NewOrder& o) const {
     if (o.qty == 0) return RejectReason::ZeroQty;
@@ -207,13 +203,13 @@ class OrderBook {
     return a.side == Side::Buy ? level_price <= a.price : level_price >= a.price;
   }
 
-  template <class Map>
-  LOB_PROFILE_NOINLINE Qty match(Map& book, const Aggressor& a, Qty remaining, bool& stopped) {
-    while (remaining > 0 && !book.empty()) {
-      auto lvl_it = book.begin();
-      const Price px = lvl_it->first;
-      if (!crosses(a, px)) break;
-      Level& lvl = lvl_it->second;
+  template <class Book>
+  LOB_PROFILE_NOINLINE Qty match(Book& book, const Aggressor& a, Qty remaining, bool& stopped) {
+    while (remaining > 0) {
+      Level* best = book.best();
+      if (!best || !crosses(a, best->price)) break;
+      Level& lvl = *best;
+      const Price px = lvl.price;
       while (remaining > 0 && lvl.head) {
         Order* r = lvl.head;
         if (a.stp != StpMode::None && r->owner == a.owner) {
@@ -250,16 +246,15 @@ class OrderBook {
           }
         }
       }
-      if (!lvl.head) book.erase(lvl_it);
+      if (!lvl.head) book.remove(&lvl);
       if (stopped) break;
     }
     return remaining;
   }
 
-  template <class Map>
-  LOB_PROFILE_NOINLINE void rest(Map& book, Order* o) {
-    Level& lvl = book[o->price];
-    lvl.price = o->price;
+  template <class Book>
+  LOB_PROFILE_NOINLINE void rest(Book& book, Order* o) {
+    Level& lvl = *book.get_or_create(o->price);
     lvl.push_back(o);
     lvl.total += o->displayed;
     index_.insert(o->id, o);
@@ -272,43 +267,40 @@ class OrderBook {
       erase_from(asks_, o);
   }
 
-  // O(1) unlink; the tree is only touched when the level becomes empty.
-  template <class Map>
-  LOB_PROFILE_NOINLINE void erase_from(Map& book, Order* o) {
+  // O(1) unlink; the ladder is only touched when the level becomes empty.
+  template <class Book>
+  LOB_PROFILE_NOINLINE void erase_from(Book& book, Order* o) {
     Level* lvl = o->level;
     lvl->total -= o->displayed;
     lvl->unlink(o);
-    if (!lvl->head) book.erase(lvl->price);
+    if (!lvl->head) book.remove(lvl);
     index_.erase(o->id);
     orders_.destroy(o);
   }
 
-  template <class Map>
-  static Qty volume_in(const Map& book, Price p) {
-    auto it = book.find(p);
-    return it == book.end() ? 0 : it->second.total;
+  template <class Book>
+  static Qty volume_in(const Book& book, Price p) {
+    const Level* lvl = book.find(p);
+    return lvl ? lvl->total : 0;
   }
-  template <class Map>
-  static std::vector<LevelView> depth_of(const Map& book, std::size_t n) {
+  template <class Book>
+  static std::vector<LevelView> depth_of(const Book& book, std::size_t n) {
     std::vector<LevelView> out;
-    for (auto it = book.begin(); it != book.end() && out.size() < n; ++it)
-      out.push_back({it->first, it->second.total, it->second.count});
+    book.for_each(n, [&](const Level& l) { out.push_back({l.price, l.total, l.count}); });
     return out;
   }
-  template <class Map>
-  static std::vector<OrderView> orders_in(const Map& book, Price p) {
+  template <class Book>
+  static std::vector<OrderView> orders_in(const Book& book, Price p) {
     std::vector<OrderView> out;
-    auto it = book.find(p);
-    if (it == book.end()) return out;
-    for (const Order* o = it->second.head; o; o = o->next)
+    const Level* lvl = book.find(p);
+    if (!lvl) return out;
+    for (const Order* o = lvl->head; o; o = o->next)
       out.push_back({o->id, o->displayed, o->hidden, o->owner});
     return out;
   }
 
   Listener& l_;
   BookConfig cfg_;
-  // Declared before the maps so they outlive them.
-  detail::BlockPool level_nodes_;
   detail::ObjectPool<Order> orders_;
   Bids bids_;
   Asks asks_;
