@@ -1,0 +1,2 @@
+rounds=3 passes=5 cg_limit=2000000 cg_ll=2097152,16,64
+input=/home/user/orderbook-cpp/data/itch_01302019_6sym.bin
