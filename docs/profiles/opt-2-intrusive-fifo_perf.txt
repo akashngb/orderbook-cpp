@@ -1,0 +1,43 @@
+# perf, opt-2-intrusive-fifo: self time by symbol (>=1%), then by source line inside the engine
+# replay of data/itch_01302019_6sym.bin, 10 passes; includes one-off conversion (replay::convert_all)
+  21.20%  [.] OrderBook::validate() const
+  11.44%  [.] replay::convert_all()
+  9.14%  [.] void OrderBook::rest<…>() [bids]
+  8.85%  [.] void OrderBook::rest<…>() [asks]
+  8.72%  [.] OrderBook::cancel()
+  6.06%  [.] void OrderBook::erase_from<…>() [asks]
+  5.91%  [.] void OrderBook::erase_from<…>() [bids]
+  4.33%  [.] void replay::apply<…>()
+  3.41%  [.] _int_free
+  2.54%  [.] malloc
+  2.30%  [.] main
+  1.89%  [.] cfree@GLIBC_2.2.5
+  1.80%  [.] OrderBook::execute()
+  1.16%  [.] OrderBook::add()
+
+# source lines, samples whose symbol is lob::OrderBook::* (>=0.5% of all samples)
+  17.63%  [.] OrderBook::validate() const  flat_index.hpp:30
+  4.29%  [.] void OrderBook::rest<…>()  stl_tree.h:790 [bids]
+  3.81%  [.] void OrderBook::rest<…>()  stl_tree.h:790 [asks]
+  2.95%  [.] OrderBook::cancel()  flat_index.hpp:30
+  2.32%  [.] OrderBook::cancel()  order_book.hpp:266
+  1.09%  [.] void OrderBook::rest<…>()  stl_tree.h:1951 [asks]
+  1.07%  [.] void OrderBook::rest<…>()  stl_tree.h:1951 [bids]
+  1.07%  [.] void replay::apply<…>()  replay.hpp:277
+  0.97%  [.] void OrderBook::erase_from<…>()  flat_index.hpp:73 [asks]
+  0.96%  [.] void OrderBook::erase_from<…>()  flat_index.hpp:73 [bids]
+  0.96%  [.] void replay::apply<…>()  replay.hpp:280
+  0.85%  [.] OrderBook::cancel()  unique_ptr.h:725
+  0.80%  [.] OrderBook::validate() const  order_book.hpp:160
+  0.78%  [.] OrderBook::validate() const  flat_index.hpp:28
+  0.75%  [.] OrderBook::cancel()  unique_ptr.h:199
+  0.70%  [.] void replay::apply<…>()  replay.hpp:275
+  0.68%  [.] OrderBook::validate() const  order_book.hpp:165
+  0.67%  [.] void OrderBook::erase_from<…>()  order_book.hpp:274 [asks]
+  0.60%  [.] void OrderBook::erase_from<…>()  order_book.hpp:274 [bids]
+  0.58%  [.] void OrderBook::erase_from<…>()  order_book.hpp:145 [bids]
+  0.55%  [.] void replay::apply<…>()  replay.hpp:293
+  0.54%  [.] void OrderBook::erase_from<…>()  order_book.hpp:145 [asks]
+  0.52%  [.] void OrderBook::erase_from<…>()  flat_index.hpp:102 [asks]
+  0.52%  [.] void OrderBook::erase_from<…>()  flat_index.hpp:102 [bids]
+  0.51%  [.] OrderBook::cancel()  order_book.hpp:46

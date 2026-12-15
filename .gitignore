@@ -1,0 +1,6 @@
+build*/
+/data/
+*.data
+*.data.old
+compile_commands.json
+third_party/

@@ -1,0 +1,9 @@
+
+per replayed command (2000000 commands):
+        instructions:   483.47
+          data reads:   142.55
+         data writes:    70.95
+     L1d read misses:     3.02
+    L1d write misses:     0.67
+      LL read misses:     0.89
+     LL write misses:     0.14

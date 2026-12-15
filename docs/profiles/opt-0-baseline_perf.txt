@@ -1,0 +1,39 @@
+# perf, opt-0-baseline: self time by symbol (>=1%), then by source line inside the engine
+# replay of data/itch_01302019_6sym.bin, 10 passes; includes one-off conversion (replay::convert_all)
+  40.63%  [.] OrderBook::validate() const
+  7.86%  [.] OrderBook::cancel()
+  6.89%  [.] replay::convert_all()
+  6.09%  [.] void OrderBook::erase_from<…>() [bids]
+  6.06%  [.] void OrderBook::erase_from<…>() [asks]
+  3.00%  [.] std::pair<…> std::_Hashtable<…>::_M_emplace<…>()
+  2.87%  [.] void OrderBook::rest<…>() [bids]
+  2.67%  [.] void OrderBook::rest<…>() [asks]
+  2.34%  [.] _int_free
+  2.33%  [.] void replay::apply<…>()
+  2.22%  [.] malloc
+  2.11%  [.] std::_Hashtable<…>::_M_erase()
+  1.95%  [k] clear_page_erms
+  1.74%  [.] cfree@GLIBC_2.2.5
+  1.06%  [.] main
+
+# source lines, samples whose symbol is lob::OrderBook::* (>=0.5% of all samples)
+  13.08%  [.] OrderBook::validate() const  hashtable.h:1966
+  9.19%  [.] OrderBook::validate() const  stl_function.h:378
+  8.81%  [.] OrderBook::validate() const  hashtable_policy.h:1734
+  5.44%  [.] OrderBook::validate() const  hashtable_policy.h:528
+  2.56%  [.] void OrderBook::erase_from<…>()  stl_tree.h:790 [bids]
+  2.47%  [.] void OrderBook::erase_from<…>()  stl_tree.h:790 [asks]
+  1.92%  [.] OrderBook::cancel()  stl_function.h:378
+  1.57%  [.] OrderBook::cancel()  hashtable_policy.h:1734
+  1.46%  [.] OrderBook::validate() const  hashtable.h:1964
+  1.43%  [.] OrderBook::cancel()  hashtable_policy.h:528
+  1.26%  [.] void OrderBook::rest<…>()  stl_tree.h:790 [bids]
+  1.17%  [.] void OrderBook::rest<…>()  stl_tree.h:790 [asks]
+  1.08%  [.] OrderBook::cancel()  order_book.hpp:234
+  0.98%  [.] OrderBook::cancel()  hashtable.h:1954
+  0.89%  [.] OrderBook::validate() const  hashtable.h:1954
+  0.66%  [.] std::_Hashtable<…>::_M_erase()  hashtable_policy.h:528
+  0.60%  [.] OrderBook::validate() const  order_book.hpp:132
+  0.60%  [.] void OrderBook::rest<…>()  stl_tree.h:1951 [bids]
+  0.54%  [.] void replay::apply<…>()  replay.hpp:277
+  0.53%  [.] void OrderBook::rest<…>()  stl_tree.h:1951 [asks]

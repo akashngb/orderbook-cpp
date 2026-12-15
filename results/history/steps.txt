@@ -1,0 +1,5 @@
+opt-0 dfe9b52 opt-0: baseline engine (std::map levels, std::list FIFO, std::unordered_map index), latency harness and profile
+opt-1 6473bd5 opt-1: flat open-addressing order-id index instead of std::unordered_map
+opt-2 927c9fc opt-2: intrusive doubly-linked FIFO per level; index maps id -> Order*
+opt-3 9682b04 opt-3: pool allocation for orders and price-level map nodes
+opt-4 d492a0d opt-4: array-indexed price levels (dense window + bitset, overflow map)

@@ -1,0 +1,28 @@
+label: opt-3
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+hw threads: 4
+kernel: 6.18.44-fc-v1782
+compiler: 13.3.0
+flags: -O3 -DNDEBUG
+pinned to cpu 2: yes
+tsc GHz (calibrated): 2.1
+input: /home/user/orderbook-cpp/data/itch_01302019_6sym.bin (12977146 commands, 6 books)
+passes: 1 warm-up + 5 timed, fresh books each pass
+timer overhead ns: p50=19.0476 p99=24.7619 (not subtracted)
+
+per pass (all messages):
+  pass 0: p50=88 p99=306 p99.9=620 max=1675690 mean=107.7 ns  wall=138.3 ns/msg
+  pass 1: p50=88 p99=309 p99.9=613 max=1743545 mean=108.4 ns  wall=139.3 ns/msg
+  pass 2: p50=76 p99=276 p99.9=573 max=724037 mean=95.2 ns  wall=121.7 ns/msg
+  pass 3: p50=90 p99=321 p99.9=653 max=1069324 mean=112.3 ns  wall=144.3 ns/msg
+  pass 4: p50=88 p99=316 p99.9=661 max=741071 mean=108.7 ns  wall=139.1 ns/msg
+
+median across passes (ns):
+kind           count      p50      p99    p99.9        max     mean
+add          5952481      103      303      672     763697    120.5
+cancel       5539622       68      284      572     473575     85.4
+reduce         64001       59      283      490      38050     78.6
+execute       507633       96      261      473      81641    108.5
+replace       913409      151      379      704     167749    170.6
+all         12977146       88      309      620    1069324    108.4
+throughput: 139.1 ns/msg wall (includes timer), 7.19 M msg/s
