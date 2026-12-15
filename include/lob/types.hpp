@@ -3,6 +3,14 @@
 
 #include <cstdint>
 
+// Profiling builds (scripts/profile.sh) keep the top-level engine operations
+// as separate symbols so samples can be attributed; release builds inline.
+#if defined(LOB_PROFILE)
+#define LOB_PROFILE_NOINLINE __attribute__((noinline))
+#else
+#define LOB_PROFILE_NOINLINE
+#endif
+
 namespace lob {
 
 using OrderId = std::uint64_t;

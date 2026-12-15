@@ -22,7 +22,7 @@ class OrderBook {
  public:
   explicit OrderBook(Listener& listener, BookConfig cfg = {}) : l_(listener), cfg_(cfg) {}
 
-  void add(const NewOrder& o) {
+  LOB_PROFILE_NOINLINE void add(const NewOrder& o) {
     if (auto r = validate(o)) {
       l_.on_reject(o.id, *r);
       return;
@@ -31,7 +31,7 @@ class OrderBook {
     execute(o.id, o.side, o.type, o.price, o.qty, o.display_qty, o.owner, o.stp);
   }
 
-  void cancel(OrderId id) {
+  LOB_PROFILE_NOINLINE void cancel(OrderId id) {
     auto it = index_.find(id);
     if (it == index_.end()) {
       l_.on_reject(id, RejectReason::UnknownId);
@@ -42,7 +42,7 @@ class OrderBook {
     erase(it);
   }
 
-  void modify(OrderId id, Price new_price, Qty new_qty) {
+  LOB_PROFILE_NOINLINE void modify(OrderId id, Price new_price, Qty new_qty) {
     auto it = index_.find(id);
     if (it == index_.end()) {
       l_.on_reject(id, RejectReason::UnknownId);
@@ -126,7 +126,7 @@ class OrderBook {
 
   bool valid_price(Price p) const { return p > 0 && p % cfg_.tick == 0; }
 
-  std::optional<RejectReason> validate(const NewOrder& o) const {
+  LOB_PROFILE_NOINLINE std::optional<RejectReason> validate(const NewOrder& o) const {
     if (o.qty == 0) return RejectReason::ZeroQty;
     if (index_.count(o.id)) return RejectReason::DuplicateId;
     if (o.type != OrderType::Market && !valid_price(o.price)) return RejectReason::InvalidPrice;
@@ -136,8 +136,8 @@ class OrderBook {
   }
 
   // Match an incoming order, then rest or cancel its remainder.
-  void execute(OrderId id, Side side, OrderType type, Price price, Qty qty, Qty peak, OwnerId owner,
-               StpMode stp) {
+  LOB_PROFILE_NOINLINE void execute(OrderId id, Side side, OrderType type, Price price, Qty qty,
+                                    Qty peak, OwnerId owner, StpMode stp) {
     Aggressor a{id, side, type, price, owner, stp};
     bool stopped = false;
     Qty remaining =
@@ -170,7 +170,7 @@ class OrderBook {
   }
 
   template <class Map>
-  Qty match(Map& book, const Aggressor& a, Qty remaining, bool& stopped) {
+  LOB_PROFILE_NOINLINE Qty match(Map& book, const Aggressor& a, Qty remaining, bool& stopped) {
     while (remaining > 0 && !book.empty()) {
       auto lvl_it = book.begin();
       const Price px = lvl_it->first;
@@ -217,7 +217,7 @@ class OrderBook {
   }
 
   template <class Map>
-  void rest(Map& book, const Order& o) {
+  LOB_PROFILE_NOINLINE void rest(Map& book, const Order& o) {
     Level& lvl = book[o.price];
     lvl.orders.push_back(o);
     lvl.total += o.displayed;
@@ -238,7 +238,7 @@ class OrderBook {
   }
 
   template <class Map>
-  void erase_from(Map& book, typename Index::iterator it) {
+  LOB_PROFILE_NOINLINE void erase_from(Map& book, typename Index::iterator it) {
     auto qit = it->second.it;
     auto lvl_it = book.find(qit->price);
     lvl_it->second.total -= qit->displayed;

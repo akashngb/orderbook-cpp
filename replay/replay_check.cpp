@@ -19,8 +19,7 @@ int main(int argc, char** argv) {
   if (argc >= 4) opt.dump_path = argv[3];
   const auto t0 = std::chrono::steady_clock::now();
   const auto rep = replay::Checker(file, opt).run();
-  const double secs =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   std::cout << "input: " << argv[1] << "\ncompare_every: " << opt.compare_every << '\n'
             << replay::format_report(file, rep) << "check_seconds: " << secs << '\n';
   return rep.unexplained_mismatches() == 0 ? 0 : 1;

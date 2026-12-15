@@ -1,0 +1,28 @@
+label: opt-0
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+hw threads: 4
+kernel: 6.18.44-fc-v1782
+compiler: 13.3.0
+flags: -O3 -DNDEBUG
+pinned to cpu 2: yes
+tsc GHz (calibrated): 2.1
+input: data/itch_01302019_6sym.bin (12977146 commands, 6 books)
+passes: 1 warm-up + 5 timed, fresh books each pass
+timer overhead ns: p50=20.9524 p99=21.9048 (not subtracted)
+
+per pass (all messages):
+  pass 0: p50=136 p99=695 p99.9=1145 max=3664532 mean=190.3 ns  wall=220.0 ns/msg
+  pass 1: p50=149 p99=790 p99.9=1338 max=4105738 mean=210.5 ns  wall=243.3 ns/msg
+  pass 2: p50=143 p99=718 p99.9=1514 max=3018049 mean=198.0 ns  wall=229.5 ns/msg
+  pass 3: p50=139 p99=700 p99.9=1228 max=4141596 mean=192.6 ns  wall=223.6 ns/msg
+  pass 4: p50=150 p99=772 p99.9=1557 max=3981457 mean=213.8 ns  wall=247.9 ns/msg
+
+median across passes (ns):
+kind           count      p50      p99    p99.9        max     mean
+add          5952481      165      747     1311    3981457    222.1
+cancel       5539622      125      510     1293     801380    149.9
+reduce         64001      109      560     1022      50092    137.9
+execute       507633      150      753     1428     368555    214.2
+replace       913409      272      896     3508     418753    327.9
+all         12977146      143      718     1338    3981457    198.0
+throughput: 229.5 ns/msg wall (includes timer), 4.36 M msg/s

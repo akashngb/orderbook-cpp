@@ -1,0 +1,40 @@
+    41.86%  [.] main                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               -      -
+            |
+            ---__libc_start_call_main
+               __libc_start_main@@GLIBC_2.34
+               _start
+    19.43%  [.] replay::convert_all(replay::RecordFile const&, replay::Converter::Stats*)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          -      -
+            |
+            ---main
+               __libc_start_call_main
+               __libc_start_main@@GLIBC_2.34
+               _start
+     6.46%  [.] void replay::apply<lob::OrderBook<lob::CountingListener> >(lob::OrderBook<lob::CountingListener>&, replay::Command const&) [clone .part.0]                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         -      -
+            |
+             --6.40%--main
+                       __libc_start_call_main
+                       __libc_start_main@@GLIBC_2.34
+                       _start
+     5.68%  [.] lob::OrderBook<lob::CountingListener>::execute(unsigned long, lob::Side, lob::OrderType, long, unsigned int, unsigned int, unsigned int, lob::StpMode)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             -      -
+            |
+             --5.00%--main
+                       __libc_start_call_main
+                       __libc_start_main@@GLIBC_2.34
+                       _start
+     4.01%  [.] std::_Hashtable<unsigned long, std::pair<unsigned long const, lob::OrderBook<lob::CountingListener>::Locator>, std::allocator<std::pair<unsigned long const, lob::OrderBook<lob::CountingListener>::Locator> >, std::__detail::_Select1st, std::equal_to<unsigned long>, std::hash<unsigned long>, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<false, false, true> >::_M_erase(unsigned long, std::__detail::_Hash_node_base*, std::__detail::_Hash_node<std::pair<unsigned long const, lob::OrderBook<lob::CountingListener>::Locator>, false>*)                                                                                                                                                                                -      -
+            |
+             --3.19%--main
+                       __libc_start_call_main
+                       __libc_start_main@@GLIBC_2.34
+                       _start
+     2.78%  [.] std::pair<std::__detail::_Node_iterator<std::pair<unsigned long const, lob::OrderBook<lob::CountingListener>::Locator>, false, false>, bool> std::_Hashtable<unsigned long, std::pair<unsigned long const, lob::OrderBook<lob::CountingListener>::Locator>, std::allocator<std::pair<unsigned long const, lob::OrderBook<lob::CountingListener>::Locator> >, std::__detail::_Select1st, std::equal_to<unsigned long>, std::hash<unsigned long>, std::__detail::_Mod_range_hashing, std::__detail::_Default_ranged_hash, std::__detail::_Prime_rehash_policy, std::__detail::_Hashtable_traits<false, false, true> >::_M_emplace<unsigned long const&, lob::OrderBook<lob::CountingListener>::Locator>(std::integral_constant<bool, true>, unsigned long const&, lob::OrderBook<lob::CountingListener>::Locator&&) [clone .isra.0]  -      -
+            |
+             --2.72%--lob::OrderBook<lob::CountingListener>::execute(unsigned long, lob::Side, lob::OrderType, long, unsigned int, unsigned int, unsigned int, lob::StpMode)
+                       |
+                        --2.37%--main
+                                  __libc_start_call_main
+                                  __libc_start_main@@GLIBC_2.34
+                                  _start
+     2.55%  [.] _int_free                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          -      -
+            |
+             --2.30%--cfree@GLIBC_2.2.5

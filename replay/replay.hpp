@@ -155,11 +155,11 @@ class FeedBook {
 
 // ---- commands --------------------------------------------------------------------
 enum class Kind : std::uint8_t {
-  Add,         // A/F
-  Cancel,      // D
-  Reduce,      // X (partial cancel) and C (execution with price): modify down
-  Execute,     // E: aggressive IOC that must hit `id`
-  Replace,     // U: cancel `id` + add `id2`
+  Add,      // A/F
+  Cancel,   // D
+  Reduce,   // X (partial cancel) and C (execution with price): modify down
+  Execute,  // E: aggressive IOC that must hit `id`
+  Replace,  // U: cancel `id` + add `id2`
 };
 constexpr int kKinds = 5;
 inline const char* kind_name(Kind k) {
@@ -227,8 +227,8 @@ class Converter {
           ++stats.bad_qty;
           return false;
         }
-        out = {Kind::Execute, r.type,   r.book, lob::opposite(e->side), e->price, r.shares,
-               r.ref,         kSyntheticBit | ++synthetic_};
+        out = {Kind::Execute, r.type,   r.book, lob::opposite(e->side),
+               e->price,      r.shares, r.ref,  kSyntheticBit | ++synthetic_};
         fb.reduce(r.ref, r.shares);
         return true;
       }
@@ -271,7 +271,7 @@ inline std::vector<Command> convert_all(const RecordFile& f, Converter::Stats* s
 
 // Sends one command to an engine book.
 template <class Book>
-inline void apply(Book& book, const Command& c) {
+LOB_PROFILE_NOINLINE inline void apply(Book& book, const Command& c) {
   switch (c.kind) {
     case Kind::Add:
       book.add({c.id, c.side, lob::OrderType::Limit, c.price, c.qty, 0, 0, lob::StpMode::None});

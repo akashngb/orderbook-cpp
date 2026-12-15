@@ -33,25 +33,35 @@ inline std::uint64_t be64(const unsigned char* p) {
 // Expected length of each message type we decode (0 = not decoded).
 inline std::size_t expected_length(char type) {
   switch (type) {
-    case 'R': return 39;
-    case 'A': return 36;
-    case 'F': return 40;
-    case 'E': return 31;
-    case 'C': return 36;
-    case 'X': return 23;
-    case 'D': return 19;
-    case 'U': return 35;
-    case 'Q': return 40;
-    default: return 0;
+    case 'R':
+      return 39;
+    case 'A':
+      return 36;
+    case 'F':
+      return 40;
+    case 'E':
+      return 31;
+    case 'C':
+      return 36;
+    case 'X':
+      return 23;
+    case 'D':
+      return 19;
+    case 'U':
+      return 35;
+    case 'Q':
+      return 40;
+    default:
+      return 0;
   }
 }
 
 // One decoded order-level message. Fields not used by a type are zero.
 struct Msg {
-  char type = 0;            // R A F E C X D U Q
+  char type = 0;  // R A F E C X D U Q
   std::uint16_t locate = 0;
-  std::uint64_t ts = 0;     // ns since midnight
-  std::uint64_t ref = 0;    // order reference (orig ref for U)
+  std::uint64_t ts = 0;       // ns since midnight
+  std::uint64_t ref = 0;      // order reference (orig ref for U)
   std::uint64_t new_ref = 0;  // U only
   std::uint32_t shares = 0;   // A/F/U: order shares, E/C: executed, X: cancelled
   std::uint32_t price = 0;    // A/F/U: limit price, C: execution price (1e-4 $)

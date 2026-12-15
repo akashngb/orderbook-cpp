@@ -13,8 +13,8 @@
 #pragma once
 
 #include <algorithm>
-#include <cstdio>
 #include <array>
+#include <cstdio>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -101,9 +101,9 @@ class Checker {
         const auto q = book.orders_at(resting, c.price);
         // Only a level that is the best price can be explained by queue order.
         if (!q.empty() && best == c.price)
-          lowest_ref_at_level =
-              std::min_element(q.begin(), q.end(), [](auto& a, auto& b) { return a.id < b.id; })
-                  ->id;
+          lowest_ref_at_level = std::min_element(q.begin(), q.end(), [](auto& a, auto& b) {
+                                  return a.id < b.id;
+                                })->id;
       }
       rec_.clear();
       apply(book, c);
@@ -188,8 +188,8 @@ class Checker {
       for (std::size_t i = 0; i < n && why.tellp() == 0; ++i) {
         const Price px = feed_levels[i].first;
         if (px != eng_levels[i].price) {
-          why << sn << " level " << i << " price engine=" << eng_levels[i].price
-              << " feed=" << px << "; ";
+          why << sn << " level " << i << " price engine=" << eng_levels[i].price << " feed=" << px
+              << "; ";
           break;
         }
         const auto orders = book.orders_at(s, px);
@@ -202,8 +202,7 @@ class Checker {
         for (std::size_t k = 0; k < ids.size(); ++k)
           if (orders[k].id != ids[k].first || orders[k].displayed != ids[k].second) {
             why << sn << " px=" << px << " pos " << k << " engine=" << orders[k].id << "/"
-                << orders[k].displayed << " feed=" << ids[k].first << "/" << ids[k].second
-                << "; ";
+                << orders[k].displayed << " feed=" << ids[k].first << "/" << ids[k].second << "; ";
             break;
           }
       }
@@ -223,8 +222,7 @@ class Checker {
     for (Side s : {Side::Buy, Side::Sell})
       for (const auto& lvl : conv_.feed(b).levels(s))
         for (const auto& [id, qty] : lvl.second)
-          books_[b]->add(
-              {id, s, lob::OrderType::Limit, lvl.first, qty, 0, 0, lob::StpMode::None});
+          books_[b]->add({id, s, lob::OrderType::Limit, lvl.first, qty, 0, 0, lob::StpMode::None});
   }
 
   void dump_mismatch(const Record& r, const Command& c) {
@@ -242,8 +240,8 @@ class Checker {
     if (rep_.examples.size() >= opt_.max_examples) return;
     std::ostringstream os;
     os << what << ": " << f_.symbols[r.book] << " ts=" << r.ts << " itch=" << r.type
-       << " ref=" << r.ref << " cmd=" << kind_name(c.kind) << " px=" << c.price
-       << " qty=" << c.qty << " events=[";
+       << " ref=" << r.ref << " cmd=" << kind_name(c.kind) << " px=" << c.price << " qty=" << c.qty
+       << " events=[";
     for (const auto& e : rec_.events) os << e << ' ';
     os << ']';
     rep_.examples.push_back(os.str());
@@ -270,8 +268,7 @@ inline std::string format_report(const RecordFile& f, const CheckReport& r) {
   os << "C (execution with price) records applied as reductions: " << r.c_records << '\n'
      << "unknown order refs: " << r.conv.unknown_ref << '\n'
      << "reductions larger than remaining: " << r.conv.bad_qty << '\n'
-     << "full-book comparisons: " << r.book_compares << "  mismatches: " << r.book_mismatch
-     << '\n'
+     << "full-book comparisons: " << r.book_compares << "  mismatches: " << r.book_mismatch << '\n'
      << "crossed engine book: " << r.crossed << '\n'
      << "rebuilds after mismatch: " << r.rebuilds << '\n'
      << "cross (Q) messages: " << r.crosses << '\n'
