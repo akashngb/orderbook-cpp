@@ -1,7 +1,8 @@
 # orderbook-cpp: design
 
-Status: Phase 0 design, written before any engine code. Later phases may refine
-details; deviations are recorded in `docs/`.
+Status: Phase 0 design, written before any engine code. It is kept as written,
+except for the notes marked **Implemented:**, which record where the build
+differs from the plan. The results are in `README.md` and `docs/`.
 
 ## 1. Scope
 
@@ -112,6 +113,10 @@ Mapping feed messages to engine commands:
 | `D` delete | `cancel(id)` |
 | `U` replace | `cancel(old)` + `add(new id, new price, new qty)` |
 
+**Implemented:** an execution check that fails is classified as explained
+only when Nasdaq's receipt-order priority accounts for it
+(`docs/replay-validation.md`).
+
 Cross-checks, all reported as counts by the replay tool:
 
 1. **FeedBook comparison:** a second, trivial book applies the feed
@@ -160,10 +165,16 @@ Cross-checks, all reported as counts by the replay tool:
 * **Profiling:** `perf record -g` (the VM exposes no hardware counters, so it
   samples on the software clock) and flame graphs. `valgrind --tool=cachegrind`
   gives deterministic instruction and cache-miss counts.
+  **Implemented:** callgrind with `--cache-sim=yes` instead of cachegrind, so
+  collection can be limited to the engine call (`replay::apply`).
 * **Optimisation protocol:** one change per commit, each tagged
   `opt-N-<name>`. `scripts/bench_history.sh` rebuilds every tagged commit and
   reruns the same harness in one session, so before and after numbers come
   from the same machine state.
+  **Implemented:** steps are marked by the commit subject prefix `opt-N:`,
+  not by tags. Because of VM noise, `bench_history.sh` times all steps
+  round-robin over several rounds and adds callgrind counts per step (see
+  `docs/measurement.md`).
 * The machine, compiler and flags are printed by the harness itself and
   copied into results.
 
@@ -176,3 +187,10 @@ Cross-checks, all reported as counts by the replay tool:
    the hot path.
 4. Array-indexed price levels with a bitmap for best-price search.
 5. Anything else the profile shows (for example the order-id hash map).
+
+**Implemented:** the opt-0 profile put the `std::unordered_map` id lookup at
+41% of the time, so the flat id index became step 1, ahead of the intrusive
+list (step 2), the pools (step 3) and the price array (step 4). The price array
+became a fixed window with an overflow map, because the real feed contains
+outlier prices. A locality-preserving id hash was tried after step 4 and
+rejected (`docs/optimisations.md`).
