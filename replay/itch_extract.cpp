@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -63,7 +64,7 @@ int extract_mode(const std::vector<std::string>& symbols, const std::string& out
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
   if (argc >= 2 && std::strcmp(argv[1], "--count") == 0)
     return count_mode(argc >= 3 ? std::stoul(argv[2]) : 30);
   if (argc == 4 && std::strcmp(argv[1], "--symbols") == 0) {
@@ -75,4 +76,15 @@ int main(int argc, char** argv) {
   std::cerr << "usage: itch_extract --count [N] < itch\n"
                "       itch_extract --symbols SYM1,SYM2 out.bin < itch\n";
   return 2;
+}
+
+int main(int argc, char** argv) {
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "error: %s\n", e.what());
+  } catch (...) {
+    std::fprintf(stderr, "error: unknown exception\n");
+  }
+  return 1;
 }

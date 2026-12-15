@@ -3,12 +3,13 @@
 // Usage: replay_check records.bin [compare_every] [mismatch_dump.txt]
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <iostream>
 #include <string>
 
 #include "check.hpp"
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: replay_check records.bin [compare_every]\n";
     return 2;
@@ -23,4 +24,15 @@ int main(int argc, char** argv) {
   std::cout << "input: " << argv[1] << "\ncompare_every: " << opt.compare_every << '\n'
             << replay::format_report(file, rep) << "check_seconds: " << secs << '\n';
   return rep.unexplained_mismatches() == 0 ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "error: %s\n", e.what());
+  } catch (...) {
+    std::fprintf(stderr, "error: unknown exception\n");
+  }
+  return 1;
 }

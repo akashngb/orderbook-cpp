@@ -19,6 +19,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "lob/listener.hpp"
@@ -66,7 +67,7 @@ class Checker {
   using Book = lob::OrderBook<lob::RecordingListener>;
 
   Checker(const RecordFile& f, CheckOptions opt)
-      : f_(f), opt_(opt), conv_(f.symbols.size()), since_compare_(f.symbols.size()) {
+      : f_(f), opt_(std::move(opt)), conv_(f.symbols.size()), since_compare_(f.symbols.size()) {
     if (!opt_.dump_path.empty()) dump_ = std::fopen(opt_.dump_path.c_str(), "w");
     for (std::size_t i = 0; i < f.symbols.size(); ++i)
       books_.push_back(std::make_unique<Book>(rec_, lob::BookConfig{opt_.tick}));
@@ -136,8 +137,8 @@ class Checker {
       }
       if (bad) rebuild(c.book);
     }
-    for (std::uint16_t b = 0; b < books_.size(); ++b)
-      if (!compare(b)) {
+    for (std::size_t b = 0; b < books_.size(); ++b)
+      if (!compare(static_cast<std::uint16_t>(b))) {
         rep_.examples.push_back("final book differs from feed for " + f_.symbols[b]);
       }
     rep_.conv = conv_.stats;

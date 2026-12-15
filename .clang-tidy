@@ -9,4 +9,4 @@ Checks: >
   modernize-use-override,
   misc-unused-parameters
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(include|replay|bench)/.*'
+HeaderFilterRegex: '.*(include/lob|/replay|/bench|/tests)/.*'

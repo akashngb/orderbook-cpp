@@ -22,6 +22,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -110,7 +111,7 @@ struct PassResult {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int run(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: replay_latency records.bin [--cpu N] [--passes N] [--label NAME] "
                  "[--json out.json]\n";
@@ -199,17 +200,20 @@ int main(int argc, char** argv) {
 
   run_pass(false);  // warm-up
   std::vector<PassResult> results;
+  results.reserve(std::size_t(passes));
   for (int p = 0; p < passes; ++p) results.push_back(run_pass(true));
 
   // Median across passes of each statistic.
   auto med = [&](int k, double Pct::*f) {
     std::vector<double> v;
+    v.reserve(results.size());
     for (auto& r : results) v.push_back(r.by_kind[k].*f);
     std::sort(v.begin(), v.end());
     return v[v.size() / 2];
   };
   auto med_wall = [&] {
     std::vector<double> v;
+    v.reserve(results.size());
     for (auto& r : results) v.push_back(r.wall_ns_per_msg);
     std::sort(v.begin(), v.end());
     return v[v.size() / 2];
@@ -262,4 +266,15 @@ int main(int argc, char** argv) {
     js << "  }\n}\n";
   }
   return 0;
+}
+
+int main(int argc, char** argv) {
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "error: %s\n", e.what());
+  } catch (...) {
+    std::fprintf(stderr, "error: unknown exception\n");
+  }
+  return 1;
 }
