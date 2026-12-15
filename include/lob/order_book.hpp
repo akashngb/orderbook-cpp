@@ -10,9 +10,9 @@
 #include <list>
 #include <map>
 #include <optional>
-#include <unordered_map>
 #include <vector>
 
+#include "lob/detail/flat_index.hpp"
 #include "lob/types.hpp"
 
 namespace lob {
@@ -32,19 +32,19 @@ class OrderBook {
   }
 
   LOB_PROFILE_NOINLINE void cancel(OrderId id) {
-    auto it = index_.find(id);
-    if (it == index_.end()) {
+    Locator* loc = index_.find(id);
+    if (!loc) {
       l_.on_reject(id, RejectReason::UnknownId);
       return;
     }
-    const Order& o = *it->second.it;
+    const Order& o = *loc->it;
     l_.on_cancel(id, o.displayed + o.hidden, CancelReason::User);
-    erase(it);
+    erase(id, *loc);
   }
 
   LOB_PROFILE_NOINLINE void modify(OrderId id, Price new_price, Qty new_qty) {
-    auto it = index_.find(id);
-    if (it == index_.end()) {
+    Locator* loc = index_.find(id);
+    if (!loc) {
       l_.on_reject(id, RejectReason::UnknownId);
       return;
     }
@@ -56,12 +56,12 @@ class OrderBook {
       l_.on_reject(id, RejectReason::InvalidPrice);
       return;
     }
-    Order& o = *it->second.it;
+    Order& o = *loc->it;
     const Qty total = o.displayed + o.hidden;
     if (new_price == o.price && new_qty <= total) {
       // Size-down (or unchanged) at the same price keeps queue position.
       const Qty new_displayed = std::min(o.displayed, new_qty);
-      level_of(it->second).total -= o.displayed - new_displayed;
+      level_of(*loc).total -= o.displayed - new_displayed;
       o.displayed = new_displayed;
       o.hidden = new_qty - new_displayed;
       l_.on_modify(id, new_price, new_qty);
@@ -70,7 +70,7 @@ class OrderBook {
     // Price change or size-up: lose priority. Remove, then re-enter as a new
     // limit order with the same id (it may match).
     const Order copy = o;
-    erase(it);
+    erase(id, *loc);
     l_.on_modify(id, new_price, new_qty);
     execute(id, copy.side, OrderType::Limit, new_price, new_qty, copy.peak, copy.owner, copy.stp);
   }
@@ -94,9 +94,9 @@ class OrderBook {
     return s == Side::Buy ? orders_in(bids_, p) : orders_in(asks_, p);
   }
   std::optional<OrderInfo> find(OrderId id) const {
-    auto it = index_.find(id);
-    if (it == index_.end()) return std::nullopt;
-    const Order& o = *it->second.it;
+    const Locator* loc = index_.find(id);
+    if (!loc) return std::nullopt;
+    const Order& o = *loc->it;
     return OrderInfo{o.id, o.side, o.price, o.displayed, o.hidden};
   }
   std::size_t order_count() const { return index_.size(); }
@@ -122,13 +122,13 @@ class OrderBook {
   struct Locator {
     typename Queue::iterator it;
   };
-  using Index = std::unordered_map<OrderId, Locator>;
+  using Index = detail::FlatIndex<Locator>;
 
   bool valid_price(Price p) const { return p > 0 && p % cfg_.tick == 0; }
 
   LOB_PROFILE_NOINLINE std::optional<RejectReason> validate(const NewOrder& o) const {
     if (o.qty == 0) return RejectReason::ZeroQty;
-    if (index_.count(o.id)) return RejectReason::DuplicateId;
+    if (index_.contains(o.id)) return RejectReason::DuplicateId;
     if (o.type != OrderType::Market && !valid_price(o.price)) return RejectReason::InvalidPrice;
     if (o.display_qty != 0 && o.type != OrderType::Limit) return RejectReason::IcebergNotLimit;
     if (o.display_qty > o.qty) return RejectReason::InvalidDisplayQty;
@@ -221,7 +221,7 @@ class OrderBook {
     Level& lvl = book[o.price];
     lvl.orders.push_back(o);
     lvl.total += o.displayed;
-    index_.emplace(o.id, Locator{std::prev(lvl.orders.end())});
+    index_.insert(o.id, Locator{std::prev(lvl.orders.end())});
   }
 
   Level& level_of(const Locator& loc) {
@@ -229,22 +229,22 @@ class OrderBook {
     return o.side == Side::Buy ? bids_.find(o.price)->second : asks_.find(o.price)->second;
   }
 
-  void erase(typename Index::iterator it) {
-    const Order& o = *it->second.it;
-    if (o.side == Side::Buy)
-      erase_from(bids_, it);
+  // `loc` points into the index; it is copied before the index entry goes.
+  void erase(OrderId id, Locator loc) {
+    if (loc.it->side == Side::Buy)
+      erase_from(bids_, id, loc);
     else
-      erase_from(asks_, it);
+      erase_from(asks_, id, loc);
   }
 
   template <class Map>
-  LOB_PROFILE_NOINLINE void erase_from(Map& book, typename Index::iterator it) {
-    auto qit = it->second.it;
+  LOB_PROFILE_NOINLINE void erase_from(Map& book, OrderId id, Locator loc) {
+    auto qit = loc.it;
     auto lvl_it = book.find(qit->price);
     lvl_it->second.total -= qit->displayed;
     lvl_it->second.orders.erase(qit);
     if (lvl_it->second.orders.empty()) book.erase(lvl_it);
-    index_.erase(it);
+    index_.erase(id);
   }
 
   template <class Map>
