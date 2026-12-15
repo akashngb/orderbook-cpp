@@ -1,4 +1,4 @@
-# produced by scripts/replay_check.sh on 2026-12-15T02:54Z, commit 9682b04
+# produced by scripts/replay_check.sh on 2026-12-15T03:35Z, commit 8be8d41
 input: data/itch_01302019_6sym.bin
 compare_every: 1000
 symbols: SPY QQQ AAPL MSFT AMD NVDA
@@ -31,4 +31,4 @@ UNEXPLAINED MISMATCHES: 0
   example: unexpected events: MSFT ts=34200168265627 itch=E ref=7903399 cmd=execute px=1046000 qty=365 events=[Accept{id=9223372036854783272 other=0 px=0 qty=0 reason=0} Trade{id=9223372036854783272 other=8637419 px=1046000 qty=40 reason=0} Trade{id=9223372036854783272 other=7903399 px=1046000 qty=325 reason=0} ]
   example: unexpected events: MSFT ts=34200187695554 itch=E ref=7903399 cmd=execute px=1046000 qty=100 events=[Accept{id=9223372036854783275 other=0 px=0 qty=0 reason=0} Trade{id=9223372036854783275 other=8637419 px=1046000 qty=40 reason=0} Trade{id=9223372036854783275 other=7903399 px=1046000 qty=60 reason=0} ]
   example: unexpected events: MSFT ts=34200202754384 itch=E ref=7903399 cmd=execute px=1046000 qty=535 events=[Accept{id=9223372036854783278 other=0 px=0 qty=0 reason=0} Trade{id=9223372036854783278 other=8637419 px=1046000 qty=40 reason=0} Trade{id=9223372036854783278 other=7903399 px=1046000 qty=495 reason=0} ]
-check_seconds: 31.6012
+check_seconds: 32.3853

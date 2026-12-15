@@ -1,0 +1,6 @@
+input: data/itch_01302019_6sym.bin (12,977,158 records; symbols: SPY QQQ AAPL MSFT AMD NVDA)
+executions: 507,633
+executed order at head, arrival order: 505,128
+executed order at head, reference order: 507,633
+adds and replaces: 6,865,890
+adds whose reference number is below one already seen for the symbol: 91,081
