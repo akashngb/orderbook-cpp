@@ -1,0 +1,41 @@
+# Rejected experiment: locality-preserving FlatIndex home slot (id & mask, or 2*id & mask)
+# instead of Fibonacci hashing. Hypothesis: exchange ids increase over time and most
+# orders die young, so low-bit slots would cut cache misses in validate()'s probe.
+#
+# Deterministic check: callgrind --cache-sim=yes --LL=2097152,16,64 (2 MiB LL to stand in for
+# a per-core L2), replay_latency --profile 1 --limit 2000000, collected inside replay::apply,
+# build-prof flags (-O3 -g -fno-omit-frame-pointer -DLOB_PROFILE), summary by
+# scripts/cachesim_summary.py. Variants built from commit 0731fc5 with only flat_index.hpp changed.
+# Wall-clock A/B on this VM drifted by more than the effect (the same build measured
+# p50 77 and 84 ns in consecutive runs), so it is not used to decide.
+
+== Fibonacci (kept, = opt-4)
+        instructions:   283.67
+          data reads:    80.87
+         data writes:    55.35
+     L1d read misses:     2.44
+    L1d write misses:     0.85
+      LL read misses:     0.89
+     LL write misses:     0.23
+
+== id & mask
+        instructions:   297.42
+          data reads:    84.59
+         data writes:    56.58
+     L1d read misses:     2.48
+    L1d write misses:     0.88
+      LL read misses:     0.90
+     LL write misses:     0.24
+
+== 2*id & mask
+        instructions:   303.58
+          data reads:    85.96
+         data writes:    57.22
+     L1d read misses:     2.54
+    L1d write misses:     0.89
+      LL read misses:     0.90
+     LL write misses:     0.25
+
+Result: no reduction in simulated L1d or LL misses, +5-7% instructions. Dropped.
+Also found while testing: id & mask turns dense sequential ids into one long probe run,
+so erase / miss lookups become O(run) (a 100k-id test went from 3 ms to 3.1 s).
