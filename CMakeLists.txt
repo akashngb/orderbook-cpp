@@ -12,7 +12,6 @@ endif()
 
 option(LOB_BUILD_TESTS "Build unit and randomized tests" ON)
 option(LOB_BUILD_BENCH "Build benchmarks" ON)
-option(LOB_BUILD_REPLAY "Build ITCH replay tools" ON)
 option(LOB_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 add_library(lob INTERFACE)
@@ -23,6 +22,8 @@ if(LOB_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
   add_link_options(-fsanitize=address,undefined)
 endif()
+
+add_subdirectory(replay)
 
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
@@ -38,9 +39,6 @@ if(LOB_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-if(LOB_BUILD_REPLAY)
-  add_subdirectory(replay)
-endif()
 
 if(LOB_BUILD_BENCH)
   FetchContent_Declare(benchmark
