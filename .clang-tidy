@@ -1,0 +1,12 @@
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-unchecked-optional-access,
+  performance-*,
+  modernize-use-nullptr,
+  modernize-use-override,
+  misc-unused-parameters
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(include|replay|bench)/.*'
